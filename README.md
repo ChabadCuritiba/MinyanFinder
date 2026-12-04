@@ -51,7 +51,7 @@ firestore.rules    Admin-only database access
    firebase deploy
    ```
 
-5. **Add yourself as the first admin.** In the Firebase console go to Firestore → *Start collection*.
+5. **Admins.** The owner account(s) in `OWNER_EMAILS` (`firestore.rules`, `public/js/app.js`, `functions/index.js`) always have access. To add an admin without the dashboard: In the Firebase console go to Firestore → *Start collection*.
    - Collection ID: `admins`
    - Document ID: your Google email in lower case, e.g. `rabbi@gmail.com`
    - Add any field, e.g. `role` = `owner`

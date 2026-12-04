@@ -11,6 +11,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import { $, $$, esc, initials, toast, ICONS } from "./common.js";
 
+// Always admins, even without a document in /admins.
+// Keep in sync with OWNER_EMAILS in functions/index.js and firestore.rules.
+const OWNER_EMAILS = ["shuey@chabadcuritiba.com"];
+
 // Must match REGION in functions/index.js
 const REGION = "southamerica-east1";
 
@@ -175,7 +179,7 @@ $("#signInBtn").onclick = () => signInWithPopup(auth, provider).catch((e) => {
   toast(hint, true);
 });
 $("#signOutBtn").onclick = () => signOut(auth);
-$("#deniedSignOut").onclick = () => signOut(auth).then(() => signInWithPopup(auth, provider)).catch(() => {});
+$("#deniedSignOut").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, async (user) => {
   unsubs.forEach((u) => u());
@@ -186,26 +190,18 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) return show("login");
 
   show("boot");
-  let isAdmin = false;
-  let problem = "";
-  try {
-    const check = getDoc(doc(db, "admins", user.email.toLowerCase()));
-    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000));
-    isAdmin = (await Promise.race([check, timeout])).exists();
-  } catch (err) {
-    console.error(err);
-    problem = err.code === "permission-denied"
-      ? "The database rules haven't been deployed yet, or you aren't in the admins list. Run “firebase deploy” and check the admins collection in Firestore."
-      : err.message === "timeout" || /offline|not exist|NOT_FOUND/i.test(err.message || "")
-        ? "Couldn't reach the database. Make sure Firestore is created in the Firebase console (Firestore Database → Create database), then run “firebase deploy”."
-        : `Couldn't check access: ${err.message}`;
-  }
+  const email = (user.email || "").toLowerCase();
+  let isAdmin = user.emailVerified && OWNER_EMAILS.includes(email);
   if (!isAdmin) {
-    $("#deniedEmail").textContent = user.email;
-    $("#deniedProblem").textContent = problem;
-    $("#deniedProblem").hidden = !problem;
-    return show("denied");
+    try {
+      const check = getDoc(doc(db, "admins", email));
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000));
+      isAdmin = (await Promise.race([check, timeout])).exists();
+    } catch (err) {
+      console.error(err);
+    }
   }
+  if (!isAdmin) return show("denied");
 
   $("#userEmail").textContent = user.email;
   $("#userAvatar").innerHTML = user.photoURL
@@ -641,11 +637,17 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 });
 
 function renderAdmins() {
-  $("#adminList").innerHTML = state.admins.map((email) => `<li class="person">
+  const me = state.user?.email?.toLowerCase();
+  const all = [...new Set([...OWNER_EMAILS, ...state.admins])];
+  $("#adminList").innerHTML = all.map((email) => {
+    const owner = OWNER_EMAILS.includes(email);
+    const tags = [owner ? "Owner" : "", email === me ? "You" : ""].filter(Boolean).join(" · ");
+    return `<li class="person">
       <span class="avatar">${esc(initials(email))}</span>
-      <div class="info"><div class="nm">${esc(email)}</div>${email === state.user?.email?.toLowerCase() ? '<div class="sub">You</div>' : ""}</div>
-      ${email === state.user?.email?.toLowerCase() ? "" : `<button class="icon-btn no" type="button" title="Remove" data-rmadmin="${esc(email)}">${ICONS.trash}</button>`}
-    </li>`).join("");
+      <div class="info"><div class="nm">${esc(email)}</div>${tags ? `<div class="sub">${tags}</div>` : ""}</div>
+      ${owner || email === me ? "" : `<button class="icon-btn no" type="button" title="Remove" data-rmadmin="${esc(email)}">${ICONS.trash}</button>`}
+    </li>`;
+  }).join("");
 }
 $("#addAdminBtn").onclick = async () => {
   const email = $("#newAdmin").value.trim().toLowerCase();

@@ -2,12 +2,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // An admin is a signed-in Google user whose (lower-case) email has a
-    // document in /admins. Add the first one by hand in the Firebase console.
+    // An admin is a signed-in Google user who is an owner (listed below) or
+    // whose lower-case email has a document in /admins (added from Settings → Admins).
+    // Keep the owner list in sync with OWNER_EMAILS in public/js/app.js and functions/index.js.
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+        && (request.auth.token.email.lower() in ['shuey@chabadcuritiba.com']
+            || exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
 
     // Lets a signed-in user check whether they are an admin.

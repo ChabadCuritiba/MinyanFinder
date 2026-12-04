@@ -162,11 +162,15 @@ async function runAutoMessages(date, s, now) {
   if (due.reminder && (await claim(ref, "reminderSentAt"))) await sendReminder(date, s);
 }
 
+// Always admins, even without a document in /admins (keep in sync with firestore.rules and public/js/app.js).
+const OWNER_EMAILS = ["shuey@chabadcuritiba.com"];
+
 async function requireAdmin(req) {
   const t = req.auth && req.auth.token;
   if (!t || !t.email || !t.email_verified) {
     throw new HttpsError("unauthenticated", "Sign in first.");
   }
+  if (OWNER_EMAILS.includes(t.email.toLowerCase())) return;
   const snap = await db.doc(`admins/${t.email.toLowerCase()}`).get();
   if (!snap.exists) throw new HttpsError("permission-denied", "Not an admin.");
 }
