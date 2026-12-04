@@ -165,7 +165,15 @@ async function withBusy(btn, fn) {
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 
-$("#signInBtn").onclick = () => signInWithPopup(auth, provider).catch((e) => toast(e.message, true));
+$("#signInBtn").onclick = () => signInWithPopup(auth, provider).catch((e) => {
+  if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+  const hint = e.code === "auth/unauthorized-domain"
+    ? "This address isn't allowed. Add it in Firebase → Authentication → Settings → Authorized domains."
+    : e.code === "auth/operation-not-allowed"
+      ? "Google sign-in isn't turned on. Enable it in Firebase → Authentication → Sign-in method."
+      : e.code === "auth/popup-blocked" ? "Your browser blocked the sign-in popup. Allow popups for this site." : e.message;
+  toast(hint, true);
+});
 $("#signOutBtn").onclick = () => signOut(auth);
 $("#deniedSignOut").onclick = () => signOut(auth).then(() => signInWithPopup(auth, provider)).catch(() => {});
 
@@ -177,14 +185,25 @@ onAuthStateChanged(auth, async (user) => {
   state.user = user;
   if (!user) return show("login");
 
+  show("boot");
   let isAdmin = false;
+  let problem = "";
   try {
-    isAdmin = (await getDoc(doc(db, "admins", user.email.toLowerCase()))).exists();
-  } catch {
-    isAdmin = false;
+    const check = getDoc(doc(db, "admins", user.email.toLowerCase()));
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000));
+    isAdmin = (await Promise.race([check, timeout])).exists();
+  } catch (err) {
+    console.error(err);
+    problem = err.code === "permission-denied"
+      ? "The database rules haven't been deployed yet, or you aren't in the admins list. Run “firebase deploy” and check the admins collection in Firestore."
+      : err.message === "timeout" || /offline|not exist|NOT_FOUND/i.test(err.message || "")
+        ? "Couldn't reach the database. Make sure Firestore is created in the Firebase console (Firestore Database → Create database), then run “firebase deploy”."
+        : `Couldn't check access: ${err.message}`;
   }
   if (!isAdmin) {
     $("#deniedEmail").textContent = user.email;
+    $("#deniedProblem").textContent = problem;
+    $("#deniedProblem").hidden = !problem;
     return show("denied");
   }
 
