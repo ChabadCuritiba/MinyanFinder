@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Join the Minyan list</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="center-page">
+    <div class="card center-card fade-in" style="max-width:460px;text-align:left">
+      <div class="logo"><span class="logo-mark" id="logo"></span><span>Minyan</span></div>
+
+      <div id="formWrap">
+        <h1 style="text-align:center">Join the WhatsApp list</h1>
+        <p class="muted" style="text-align:center">Get a message the evening before asking if you're coming.</p>
+
+        <div class="callout" style="margin-bottom:20px">
+          <div>
+            <strong>First, activate WhatsApp messages (one time):</strong>
+            <ol>
+              <li>Save <strong>+34 644 66 32 62</strong> in your contacts.</li>
+              <li>Send it this WhatsApp message:<br><code>I allow callmebot to send me messages</code></li>
+              <li>You'll get a reply with your <strong>API key</strong>. Paste it below.</li>
+            </ol>
+            <p class="small muted" style="margin-top:6px">If that number doesn't answer, check the current one at callmebot.com.</p>
+          </div>
+        </div>
+
+        <form id="joinForm" class="stack" novalidate>
+          <div class="field">
+            <label for="name">Your name</label>
+            <input id="name" type="text" autocomplete="name" required maxlength="60">
+          </div>
+          <div class="field">
+            <label for="phone">WhatsApp number</label>
+            <input id="phone" type="tel" autocomplete="tel" placeholder="+55 41 99999-9999" required>
+            <span class="hint">With country code.</span>
+          </div>
+          <div class="field">
+            <label for="apikey">CallMeBot API key</label>
+            <input id="apikey" type="text" inputmode="numeric" autocomplete="off" placeholder="123456" required>
+          </div>
+          <input type="text" name="website" id="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+          <button class="btn primary lg block" type="submit" id="submitBtn">Join the list</button>
+          <p class="small" id="msg" style="color:var(--no);text-align:center;min-height:20px"></p>
+        </form>
+      </div>
+
+      <div id="done" hidden style="text-align:center">
+        <div style="font-size:48px;margin-bottom:8px">🎉</div>
+        <h1>You're in!</h1>
+        <p class="muted" id="doneText">Check WhatsApp — we just sent you a welcome message.</p>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/js/join.js"></script>
+</body>
+</html>

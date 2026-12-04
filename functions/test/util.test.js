@@ -1,0 +1,67 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const U = require("../lib/util");
+
+const s = U.withDefaults({});
+
+test("nowIn converts to the minyan timezone", () => {
+  // 2026-12-04 02:30 UTC is still 2026-12-03 23:30 in São Paulo (UTC-3)
+  const n = U.nowIn("America/Sao_Paulo", new Date("2026-12-04T02:30:00Z"));
+  assert.deepStrictEqual(n, { date: "2026-12-03", time: "23:30" });
+});
+
+test("addDays crosses month/year boundaries", () => {
+  assert.strictEqual(U.addDays("2026-12-31", 1), "2027-01-01");
+  assert.strictEqual(U.addDays("2026-03-01", -1), "2026-02-28");
+});
+
+test("Shabbat guard: Friday evening and Saturday until shabbatEnd", () => {
+  assert.strictEqual(U.isShabbatQuiet({ date: "2026-12-04", time: "16:59" }, s), false); // Fri
+  assert.strictEqual(U.isShabbatQuiet({ date: "2026-12-04", time: "17:00" }, s), true);
+  assert.strictEqual(U.isShabbatQuiet({ date: "2026-12-05", time: "20:59" }, s), true); // Sat
+  assert.strictEqual(U.isShabbatQuiet({ date: "2026-12-05", time: "21:00" }, s), false);
+  assert.strictEqual(U.isShabbatQuiet({ date: "2026-12-05", time: "12:00" }, { ...s, shabbatGuard: false }), false);
+});
+
+test("alert fires when exactly the configured number is missing", () => {
+  const ev = { required: 10, yes: 9, invitesSentAt: 1 };
+  assert.deepStrictEqual(U.dueAutoMessages(ev, s), { missing: 1, complete: false, reminder: true });
+  assert.strictEqual(U.dueAutoMessages({ ...ev, yes: 8 }, s).reminder, false);
+  assert.strictEqual(U.dueAutoMessages({ ...ev, yes: 8 }, { ...s, reminderMissing: 2 }).reminder, true);
+  assert.strictEqual(U.dueAutoMessages({ ...ev, reminderSentAt: 1 }, s).reminder, false);
+  assert.strictEqual(U.dueAutoMessages({ ...ev, invitesSentAt: null }, s).reminder, false);
+  assert.strictEqual(U.dueAutoMessages(ev, { ...s, autoReminder: false }).reminder, false);
+});
+
+test("complete message fires once when full", () => {
+  const ev = { required: 10, yes: 10, invitesSentAt: 1 };
+  assert.strictEqual(U.dueAutoMessages(ev, s).complete, true);
+  assert.strictEqual(U.dueAutoMessages(ev, s).reminder, false);
+  assert.strictEqual(U.dueAutoMessages({ ...ev, completeSentAt: 1 }, s).complete, false);
+});
+
+test("isPast", () => {
+  const now = { date: "2026-12-04", time: "07:00" };
+  assert.strictEqual(U.isPast("2026-12-04", "07:00", now), true);
+  assert.strictEqual(U.isPast("2026-12-04", "07:01", now), false);
+  assert.strictEqual(U.isPast("2026-12-03", "23:00", now), true);
+});
+
+test("fillTemplate keeps unknown placeholders", () => {
+  assert.strictEqual(U.fillTemplate("Hi {name} {x}", { name: "Moshe" }), "Hi Moshe {x}");
+});
+
+test("normalizePhone", () => {
+  assert.strictEqual(U.normalizePhone("+55 (41) 99999-1234"), "+5541999991234");
+  assert.strictEqual(U.normalizePhone(""), "");
+});
+
+test("default invite renders links", () => {
+  const t = U.fillTemplate(s.inviteTemplate, {
+    name: "Moshe", minyan: "Shacharit", date: U.formatDate("2026-12-06"), time: "07:00",
+    yesLink: "https://x/r.html?e=1&t=2&a=yes", noLink: "https://x/r.html?e=1&t=2&a=no",
+  });
+  assert.match(t, /Sunday 6 December/);
+  assert.match(t, /a=yes/);
+  assert.doesNotMatch(t, /\{/);
+});

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Minyan RSVP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="center-page">
+    <div class="card center-card fade-in">
+      <div class="logo"><span class="logo-mark" id="logo"></span><span id="minyanName">Minyan</span></div>
+
+      <div id="loading"><span class="spinner" style="color:var(--accent)"></span></div>
+
+      <div id="error" hidden>
+        <h1>Hmm…</h1>
+        <p class="muted" id="errorText"></p>
+      </div>
+
+      <div id="content" hidden>
+        <h1 id="greeting">Shalom!</h1>
+        <p class="muted" id="question">Are you coming?</p>
+
+        <div class="rsvp-when">
+          <span class="muted small" id="whenLabel"></span>
+          <strong id="whenTime"></strong>
+        </div>
+
+        <div class="rsvp-choices">
+          <button class="choice yes" data-a="yes"><span class="emoji">👍</span>I'm coming</button>
+          <button class="choice no" data-a="no"><span class="emoji">🙏</span>Can't make it</button>
+        </div>
+
+        <div class="rsvp-result" id="result"></div>
+
+        <div style="margin-top:20px;text-align:left">
+          <div class="row" style="justify-content:space-between">
+            <span class="small muted">Confirmed so far</span>
+            <span class="small" style="font-weight:650" id="countText"></span>
+          </div>
+          <div class="meter" id="meter"><span style="width:0"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/js/rsvp.js"></script>
+</body>
+</html>

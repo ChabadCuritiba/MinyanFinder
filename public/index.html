@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Minyan Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <!-- Boot / loading -->
+  <div id="boot" class="center-page"><span class="spinner" style="color:var(--accent)"></span></div>
+
+  <!-- Login -->
+  <div id="login" class="center-page" hidden>
+    <div class="card center-card fade-in">
+      <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan</span></div>
+      <h1>Admin dashboard</h1>
+      <p class="muted">Sign in with your Google account to manage the minyan list.</p>
+      <button class="btn lg block google-btn" id="signInBtn"><span data-icon="google"></span>Continue with Google</button>
+    </div>
+  </div>
+
+  <!-- Not an admin -->
+  <div id="denied" class="center-page" hidden>
+    <div class="card center-card fade-in">
+      <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan</span></div>
+      <h1>No access</h1>
+      <p class="muted"><strong id="deniedEmail"></strong> isn't an admin yet. Ask an existing admin to add you in Settings → Admins.</p>
+      <button class="btn block" id="deniedSignOut">Use another account</button>
+    </div>
+  </div>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="logo"><span class="logo-mark" data-icon="logo"></span><span id="brandName">Minyan</span></div>
+        <nav class="tabs" id="tabs">
+          <button class="tab active" data-tab="overview">Overview</button>
+          <button class="tab" data-tab="members">Members <span class="count" id="pendingCount" hidden></span></button>
+          <button class="tab" data-tab="messages">Messages</button>
+          <button class="tab" data-tab="settings">Settings</button>
+        </nav>
+        <div class="spacer"></div>
+        <div class="user-chip">
+          <span class="email small muted" id="userEmail"></span>
+          <span class="avatar" id="userAvatar"></span>
+          <button class="icon-btn" id="signOutBtn" title="Sign out" data-icon="out"></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+
+      <!-- ───────────── Overview ───────────── -->
+      <section data-view="overview">
+        <div class="page-head">
+          <div>
+            <h1 id="ovTitle">Tomorrow's minyan</h1>
+            <p class="muted" id="ovSubtitle"></p>
+          </div>
+          <div class="date-switch" id="dateSwitch">
+            <button data-d="today">Today</button>
+            <button data-d="tomorrow">Tomorrow</button>
+            <input type="date" id="datePicker" aria-label="Pick a date">
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card hero">
+            <div class="ring" id="ring">
+              <svg viewBox="0 0 160 160"><circle class="bg" cx="80" cy="80" r="68"/><circle class="fg" cx="80" cy="80" r="68"/></svg>
+              <div class="label"><div><div class="num" id="ringNum">0</div><div class="of" id="ringOf">of 10</div></div></div>
+            </div>
+            <div>
+              <h2 id="heroTitle">—</h2>
+              <p class="muted" id="heroText"></p>
+              <div class="hero-meta" id="heroMeta"></div>
+            </div>
+            <div class="hero-actions">
+              <button class="btn primary" id="sendInvitesBtn"><span data-icon="send"></span>Send invitations</button>
+              <button class="btn" id="sendAlertBtn"><span data-icon="bell"></span>Send “need more” alert</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="card">
+              <div class="card-head"><div class="col-title"><span class="badge yes"><span class="dot"></span>Coming</span></div><span class="muted small" id="cntYes">0</span></div>
+              <ul class="list" id="listYes"></ul>
+            </div>
+            <div class="card">
+              <div class="card-head"><div class="col-title"><span class="badge wait"><span class="dot"></span>No reply</span></div><span class="muted small" id="cntWait">0</span></div>
+              <ul class="list" id="listWait"></ul>
+            </div>
+            <div class="card">
+              <div class="card-head"><div class="col-title"><span class="badge no"><span class="dot"></span>Not coming</span></div><span class="muted small" id="cntNo">0</span></div>
+              <ul class="list" id="listNo"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────── Members ───────────── -->
+      <section data-view="members" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Members</h1>
+            <p class="muted">Everyone on the WhatsApp list.</p>
+          </div>
+          <div class="row">
+            <div class="search"><span data-icon="search"></span><input type="text" id="memberSearch" placeholder="Search…"></div>
+            <button class="btn" id="copyJoinBtn"><span data-icon="link"></span>Copy sign-up link</button>
+            <button class="btn primary" id="addMemberBtn"><span data-icon="plus"></span>Add member</button>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card" id="pendingCard" hidden>
+            <div class="card-head"><h2>Waiting for approval</h2><span class="badge wait" id="pendingBadge"></span></div>
+            <ul class="list" id="pendingList"></ul>
+          </div>
+
+          <div class="callout">
+            <div>
+              <strong>How members get their WhatsApp API key (one time)</strong>
+              <ol class="small">
+                <li>Save the CallMeBot number (currently <strong>+34 644 66 32 62</strong>, check callmebot.com if it doesn't answer) in their contacts.</li>
+                <li>Send it: <code>I allow callmebot to send me messages</code></li>
+                <li>They get a reply with an API key. Add it here, or let them sign up themselves with the sign-up link.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>WhatsApp</th><th>API key</th><th>Active</th><th></th></tr></thead>
+                <tbody id="membersBody"></tbody>
+              </table>
+            </div>
+            <div class="list-empty" id="membersEmpty" hidden>No members yet. Add the first one!</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────── Messages ───────────── -->
+      <section data-view="messages" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Messages</h1>
+            <p class="muted">The last 100 WhatsApp messages sent.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div id="logList"></div>
+          <div class="list-empty" id="logEmpty">No messages sent yet.</div>
+        </div>
+      </section>
+
+      <!-- ───────────── Settings ───────────── -->
+      <section data-view="settings" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Settings</h1>
+            <p class="muted">Times use the timezone below.</p>
+          </div>
+        </div>
+
+        <form class="card" id="settingsForm">
+          <div class="settings-section">
+            <div><h2>Minyan</h2><p>What, when and how many.</p></div>
+            <div class="stack">
+              <div class="grid-2">
+                <div class="field"><label>Name</label><input type="text" data-s="minyanName"></div>
+                <div class="field"><label>Time</label><input type="time" data-s="minyanTime"></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>People needed</label><input type="number" min="1" max="100" data-s="required"></div>
+                <div></div>
+              </div>
+              <div class="field">
+                <label>Days that need RSVPs</label>
+                <div class="days" id="daysPicker"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Invitations</h2><p>The “Are you coming tomorrow?” message, sent the day before.</p></div>
+            <div class="stack">
+              <label class="switch"><input type="checkbox" data-s="autoInvites"><span class="track"></span>Send invitations automatically</label>
+              <div class="grid-2">
+                <div class="field"><label>Send at</label><input type="time" data-s="inviteTime"><span class="hint">The evening before the minyan.</span></div>
+                <div class="field"><label>On Fridays send at</label><input type="time" data-s="fridayInviteTime"><span class="hint">Before Shabbat (when the Shabbat guard is on).</span></div>
+              </div>
+              <div class="field">
+                <label>Invitation message</label>
+                <textarea data-s="inviteTemplate" rows="10"></textarea>
+                <div class="placeholders" data-for="inviteTemplate"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Automatic alerts</h2><p>When the minyan is almost full, ask everyone who hasn't confirmed.</p></div>
+            <div class="stack">
+              <label class="switch"><input type="checkbox" data-s="autoReminder"><span class="track"></span>Send “we're almost there” alert automatically</label>
+              <div class="grid-2">
+                <div class="field"><label>Send when this many are missing</label><input type="number" min="1" max="20" data-s="reminderMissing"><span class="hint">1 = alert when 9 of 10 confirmed.</span></div>
+                <div></div>
+              </div>
+              <label class="switch"><input type="checkbox" data-s="reminderIncludeNo"><span class="track"></span>Also send it to people who said “no”</label>
+              <div class="field">
+                <label>Alert message</label>
+                <textarea data-s="reminderTemplate" rows="5"></textarea>
+                <div class="placeholders" data-for="reminderTemplate"></div>
+              </div>
+              <label class="switch"><input type="checkbox" data-s="notifyWhenComplete"><span class="track"></span>Tell everyone who's coming when the minyan is complete</label>
+              <div class="field">
+                <label>“Minyan complete” message</label>
+                <textarea data-s="completeTemplate" rows="3"></textarea>
+                <div class="placeholders" data-for="completeTemplate"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Shabbat &amp; pause</h2><p>Messages that come due during Shabbat go out right after it ends.</p></div>
+            <div class="stack">
+              <label class="switch"><input type="checkbox" data-s="shabbatGuard"><span class="track"></span>No automatic messages on Shabbat</label>
+              <div class="grid-2">
+                <div class="field"><label>From Friday at</label><input type="time" data-s="shabbatStart"></div>
+                <div class="field"><label>Until Saturday at</label><input type="time" data-s="shabbatEnd"></div>
+              </div>
+              <label class="switch"><input type="checkbox" data-s="paused"><span class="track"></span>Pause all automatic messages (Yom Tov, holidays…)</label>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Sign-up page</h2><p>People can add themselves with the sign-up link.</p></div>
+            <div class="stack">
+              <label class="switch"><input type="checkbox" data-s="joinEnabled"><span class="track"></span>Allow sign-ups</label>
+              <label class="switch"><input type="checkbox" data-s="joinRequiresApproval"><span class="track"></span>New sign-ups need admin approval</label>
+              <div class="field">
+                <label>Welcome / test message</label>
+                <textarea data-s="welcomeTemplate" rows="3"></textarea>
+                <div class="placeholders" data-for="welcomeTemplate"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Advanced</h2></div>
+            <div class="stack">
+              <div class="grid-2">
+                <div class="field"><label>Timezone</label><input type="text" data-s="timezone" placeholder="America/Sao_Paulo"></div>
+                <div class="field"><label>Date language</label>
+                  <select data-s="locale">
+                    <option value="en-GB">English</option>
+                    <option value="pt-BR">Português</option>
+                    <option value="he-IL">עברית</option>
+                    <option value="es-ES">Español</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label>Site address</label><input type="url" data-s="appUrl" placeholder="https://your-project.web.app"><span class="hint">Used in the WhatsApp links. Leave empty for the default Firebase address.</span></div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div><h2>Admins</h2><p>Google accounts that can open this dashboard.</p></div>
+            <div class="stack">
+              <ul class="list" id="adminList" style="padding:0"></ul>
+              <div class="row">
+                <input type="email" id="newAdmin" placeholder="name@gmail.com" style="flex:1;min-width:200px">
+                <button class="btn" type="button" id="addAdminBtn"><span data-icon="plus"></span>Add admin</button>
+              </div>
+            </div>
+          </div>
+        </form>
+        <div class="save-bar">
+          <button class="btn primary lg" id="saveSettingsBtn">Save settings</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Member dialog -->
+  <dialog id="memberDialog">
+    <form method="dialog" id="memberForm">
+      <h2 id="memberDialogTitle">Add member</h2>
+      <div class="field"><label>Name</label><input type="text" id="mName" required maxlength="60"></div>
+      <div class="field"><label>WhatsApp number</label><input type="tel" id="mPhone" placeholder="+55 41 99999-9999" required><span class="hint">With country code.</span></div>
+      <div class="field"><label>CallMeBot API key</label><input type="text" id="mKey" placeholder="123456"></div>
+      <label class="switch"><input type="checkbox" id="mActive" checked><span class="track"></span>Active (receives messages)</label>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save" id="memberSaveBtn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirm dialog -->
+  <dialog id="confirmDialog">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p class="muted" id="confirmText"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="confirmOk">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
