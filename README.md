@@ -19,7 +19,7 @@ public/            Website (Firebase Hosting, no build step)
   r.html           RSVP page that the WhatsApp links open
   join.html        Self sign-up page
   js/ css/
-functions/         Cloud Functions (Node 20)
+functions/         Cloud Functions (Node 22)
   index.js         Scheduler, Firestore trigger, admin actions, public /api
   lib/util.js      Date / Shabbat / alert logic (unit tested)
   lib/callmebot.js CallMeBot WhatsApp client
