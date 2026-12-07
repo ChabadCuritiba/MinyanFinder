@@ -93,12 +93,15 @@ async function connect(c, webhookUrl) {
 }
 
 /** Pull (phoneDigits, text) out of one incoming message from the webhook payload. */
+/** Digits of a WhatsApp id such as "5541999998888:12@s.whatsapp.net". */
+const jidDigits = (jid) => String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+
 function parseIncoming(d) {
   if (!d || !d.key || d.key.fromMe) return null;
   let jid = d.key.remoteJid || "";
   if (jid.includes("@lid") && d.key.remoteJidAlt) jid = d.key.remoteJidAlt;
   if (!jid.endsWith("@s.whatsapp.net")) return null; // ignore groups, status, unknown ids
-  const digits = jid.split("@")[0].split(":")[0].replace(/\D/g, "");
+  const digits = jidDigits(jid);
   const m = d.message || {};
   const text =
     m.conversation ||
@@ -106,7 +109,8 @@ function parseIncoming(d) {
     (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) ||
     (m.reactionMessage && m.reactionMessage.text) ||
     "";
-  return digits ? { digits, text: String(text), pushName: d.pushName || "" } : null;
+  const ts = Number(d.messageTimestamp && (d.messageTimestamp.low ?? d.messageTimestamp)) || 0;
+  return digits ? { digits, text: String(text), pushName: d.pushName || "", id: String(d.key.id || ""), ts } : null;
 }
 
-module.exports = { config, isConfigured, sendText, getState, connect, parseIncoming };
+module.exports = { config, isConfigured, sendText, getState, connect, parseIncoming, jidDigits };

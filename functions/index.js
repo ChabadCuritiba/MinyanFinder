@@ -468,9 +468,14 @@ async function handleEvolution(req, res) {
 
   const items = Array.isArray(body.data) ? body.data : [body.data];
   const now = U.nowIn(s.timezone);
+  // The linked phone's own number: never answer it (that would answer ourselves, in a loop).
+  const self = U.phoneVariants(evolution.jidDigits(body.sender));
   for (const d of items) {
     const msg = evolution.parseIncoming(d);
     if (!msg) continue;
+    if (self[0] && U.phoneVariants(msg.digits).some((v) => self.includes(v))) continue;
+    // Old messages re-delivered after the phone reconnects: don't answer them.
+    if (msg.ts && Date.now() / 1000 - msg.ts > 15 * 60) continue;
     const answer = U.parseReply(msg.text);
     if (!answer) continue; // normal chat: leave it for a human to read
 
@@ -479,12 +484,29 @@ async function handleEvolution(req, res) {
     const open = await openEventDate(s, now);
     if (!open) continue;
 
-    await db.doc(`events/${open.date}/responses/${member.id}`).set({
-      status: answer,
-      name: member.name || "",
-      via: "whatsapp",
-      updatedAt: FieldValue.serverTimestamp(),
+    // Record the answer and decide on a reply in one transaction, so the same message
+    // delivered twice (webhook retries) or a burst of messages gets at most one reply.
+    const ref = db.doc(`events/${open.date}/responses/${member.id}`);
+    const shouldReply = await db.runTransaction(async (tx) => {
+      const prev = (await tx.get(ref)).data() || {};
+      if (msg.id && prev.lastMsgId === msg.id) return false; // exact duplicate
+      const changed = prev.status !== answer;
+      if (!changed) return false; // same answer again: nothing to record or reply
+      const lastAck = prev.ackAt ? prev.ackAt.toMillis() : 0;
+      const ackCount = prev.ackCount || 0;
+      // Reply only when the answer changes, at most once a minute and 5 times a day.
+      const reply = Date.now() - lastAck > 60 * 1000 && ackCount < 5;
+      tx.set(ref, {
+        status: answer,
+        name: member.name || "",
+        via: "whatsapp",
+        lastMsgId: msg.id || null,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(reply ? { ackAt: Timestamp.now(), ackCount: ackCount + 1 } : {}),
+      }, { merge: true });
+      return reply;
     });
+    if (!shouldReply) continue;
 
     const all = await db.collection(`events/${open.date}/responses`).where("status", "==", "yes").get();
     const required = open.ev.required || s.required;
