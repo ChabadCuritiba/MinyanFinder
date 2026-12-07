@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>Minyan Dashboard</title>
+  <title>Minyan Finder</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="theme-color" content="#2b59e8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
@@ -17,7 +20,7 @@
   <!-- Login -->
   <div id="login" class="center-page" hidden>
     <div class="card center-card fade-in">
-      <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan</span></div>
+      <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan Finder</span></div>
       <h1>Admin dashboard</h1>
       <p class="muted">Sign in with your Google account to manage the minyan list.</p>
       <button class="btn lg block google-btn" id="signInBtn"><span data-icon="google"></span>Continue with Google</button>
@@ -36,7 +39,7 @@
   <div id="app" hidden>
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="logo"><span class="logo-mark" data-icon="logo"></span><span id="brandName">Minyan</span></div>
+        <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan Finder</span></div>
         <nav class="tabs" id="tabs">
           <button class="tab active" data-tab="overview">Overview</button>
           <button class="tab" data-tab="members">Members <span class="count" id="pendingCount" hidden></span></button>

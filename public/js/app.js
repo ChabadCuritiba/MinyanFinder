@@ -4,7 +4,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
-  collection, onSnapshot, query, orderBy, limit, serverTimestamp,
+  collection, onSnapshot, query, orderBy, limit, serverTimestamp, where, getDocs,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
@@ -233,7 +233,6 @@ function startListeners() {
   let first = true;
   unsubs.push(onSnapshot(doc(db, "settings", "main"), (snap) => {
     state.settings = { ...DEFAULTS, ...(snap.exists() ? snap.data() : {}) };
-    $("#brandName").textContent = state.settings.minyanName;
     if (first) {
       first = false;
       fillSettingsForm();
@@ -687,6 +686,20 @@ async function saveSettings() {
     throw new Error("Unknown timezone. Use a name like America/Sao_Paulo");
   }
   await setDoc(doc(db, "settings", "main"), { ...data, updatedAt: serverTimestamp() }, { merge: true });
+  await updateUpcomingEvents(data);
+}
+
+// Each minyan keeps the time and head-count it was created with, so a change in
+// Settings is copied to the minyanim that haven't started yet (today's and later).
+async function updateUpcomingEvents(data) {
+  const now = nowIn(data.timezone);
+  const snap = await getDocs(query(collection(db, "events"), where("date", ">=", now.date)));
+  await Promise.all(snap.docs.map((d) => {
+    const ev = d.data();
+    if (ev.date === now.date && now.time >= (ev.minyanTime || data.minyanTime)) return null;
+    if (ev.minyanTime === data.minyanTime && ev.required === data.required) return null;
+    return updateDoc(d.ref, { minyanTime: data.minyanTime, required: data.required });
+  }));
 }
 $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   await saveSettings();
