@@ -123,6 +123,7 @@ async function sendBatch(type, date, members, template, s) {
       yesLink: `${link}&a=yes`,
       noLink: `${link}&a=no`,
       replyHint: U.replyHint(s),
+      answer: U.answerText(s, `${link}&a=yes`, `${link}&a=no`),
     });
     const r = await sendMessage(m, text, s);
     r.ok ? sent++ : failed++;

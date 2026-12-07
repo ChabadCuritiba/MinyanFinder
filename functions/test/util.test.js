@@ -63,10 +63,11 @@ test("normalizePhone", () => {
   assert.strictEqual(U.normalizePhone(""), "");
 });
 
-test("default invite renders links", () => {
+test("default invite renders links when switched on", () => {
+  const s = U.withDefaults({ includeLinks: true });
   const t = U.fillTemplate(s.inviteTemplate, {
-    name: "Moshe", shul: "Beit Chabad", date: U.formatDate("2026-12-06"), time: "07:00", replyHint: U.replyHint(s),
-    yesLink: "https://x/r.html?e=1&t=2&a=yes", noLink: "https://x/r.html?e=1&t=2&a=no",
+    name: "Moshe", shul: "Beit Chabad", date: U.formatDate("2026-12-06"), time: "07:00",
+    answer: U.answerText(s, "https://x/r.html?e=1&t=2&a=yes", "https://x/r.html?e=1&t=2&a=no"),
   });
   assert.match(t, /Sunday 6 December/);
   assert.match(t, /a=yes/);
@@ -105,7 +106,7 @@ test("Portuguese: messages, date and reply hint", () => {
   assert.strictEqual(pt.locale, "pt-BR");
   const t = U.fillTemplate(pt.inviteTemplate, {
     name: "Moshe", shul: pt.minyanName, date: U.formatDate("2026-12-06", pt.locale), time: "07:00",
-    replyHint: U.replyHint(pt), yesLink: "Y", noLink: "N",
+    answer: U.answerText(pt, "Y", "N"),
   });
   assert.match(t, /Você vem ao minyan amanhã, domingo, 6 de dezembro, às \*07:00\*\?/);
   assert.match(t, /📍 \*Beit Chabad Curitiba\*/);
@@ -132,7 +133,7 @@ test("dashboard copy of the templates is identical to the server copy", () => {
   const path = require("path");
   const src = fs.readFileSync(path.join(__dirname, "../../public/js/templates.js"), "utf8")
     .replace(/^export const /gm, "const ");
-  const client = new Function(`${src}; return { TEMPLATES, OLD_DEFAULTS, REPLY_HINT, LOCALES };`)();
+  const client = new Function(`${src}; return { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES };`)();
   const server = require("../lib/templates");
   assert.deepStrictEqual(client, { ...server });
 });
@@ -141,4 +142,16 @@ test("old English default texts follow the chosen language", () => {
   const { OLD_DEFAULTS } = require("../lib/templates");
   const s = U.withDefaults({ language: "pt", inviteTemplate: OLD_DEFAULTS[0] });
   assert.match(s.inviteTemplate, /Você vem ao minyan/);
+});
+
+test("{answer}: reply-only for Evolution, links for CallMeBot or when switched on", () => {
+  const pt = U.withDefaults({ language: "pt" });
+  assert.strictEqual(U.answerText(pt, "Y", "N"), "Responda *SIM* ou *NÃO* a esta mensagem.");
+  const withLinks = U.answerText({ ...pt, includeLinks: true }, "Y", "N");
+  assert.match(withLinks, /Responda \*SIM\*.*\n\n✅ Sim, eu vou:\nY\n\n❌ Não posso:\nN$/s);
+  const cmb = U.answerText({ ...pt, whatsappProvider: "callmebot" }, "Y", "N");
+  assert.doesNotMatch(cmb, /Responda/);
+  const msg = U.fillTemplate(pt.inviteTemplate, { name: "Moshe", shul: "Beit Chabad", date: "d", time: "07:00", answer: U.answerText(pt, "Y", "N") });
+  assert.doesNotMatch(msg, /http|Y\n/);
+  assert.match(msg, /📍 \*Beit Chabad\*\n\nResponda \*SIM\* ou \*NÃO\* a esta mensagem\.$/);
 });

@@ -1,12 +1,12 @@
 // Default WhatsApp message texts per language.
 // Keep identical to functions/lib/templates.js (a unit test checks this).
-// Placeholders: {name} {shul} {date} {time} {yes} {required} {missing} {replyHint} {yesLink} {noLink} {link}
+// Placeholders: {name} {shul} {date} {time} {yes} {required} {missing} {answer} {yesLink} {noLink} {link}
 export const TEMPLATES = {
   en: {
     inviteTemplate:
-      "Shalom {name}! 👋\n\nAre you coming to the minyan tomorrow, {date} at *{time}*?\n📍 *{shul}*\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
+      "Shalom {name}! 👋\n\nAre you coming to the minyan tomorrow, {date} at *{time}*?\n📍 *{shul}*\n\n{answer}",
     reminderTemplate:
-      "🚨 {name}, we are only *{missing}* short for the minyan on {date} at {time}! ({yes}/{required} confirmed)\n📍 {shul}\n\nCan you make it? {replyHint}{yesLink}",
+      "🚨 {name}, we are only *{missing}* short for the minyan on {date} at {time}! ({yes}/{required} confirmed)\n📍 {shul}\n\nCan you make it? {answer}",
     completeTemplate:
       "✅ We have a minyan! {yes}/{required} confirmed for {date} at {time}.\n📍 {shul}\n\nSee you there, {name}!",
     welcomeTemplate:
@@ -16,9 +16,9 @@ export const TEMPLATES = {
   },
   pt: {
     inviteTemplate:
-      "Shalom {name}! 👋\n\nVocê vem ao minyan amanhã, {date}, às *{time}*?\n📍 *{shul}*\n\n{replyHint}✅ Sim, eu vou:\n{yesLink}\n\n❌ Não posso:\n{noLink}",
+      "Shalom {name}! 👋\n\nVocê vem ao minyan amanhã, {date}, às *{time}*?\n📍 *{shul}*\n\n{answer}",
     reminderTemplate:
-      "🚨 {name}, falta só *{missing}* para o minyan de {date} às {time}! ({yes}/{required} confirmados)\n📍 {shul}\n\nVocê pode vir? {replyHint}{yesLink}",
+      "🚨 {name}, falta só *{missing}* para o minyan de {date} às {time}! ({yes}/{required} confirmados)\n📍 {shul}\n\nVocê pode vir? {answer}",
     completeTemplate:
       "✅ Temos minyan! {yes}/{required} confirmados para {date} às {time}.\n📍 {shul}\n\nAté lá, {name}!",
     welcomeTemplate:
@@ -31,13 +31,29 @@ export const TEMPLATES = {
 // Default texts of earlier versions. A saved text equal to one of these counts as
 // "not edited", so it follows the chosen language.
 export const OLD_DEFAULTS = [
-  "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
-  "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {replyHint}{yesLink}",
+  "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{answer}",
+  "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {answer}",
   "✅ Thanks {name}, you're confirmed for {date} at {time}! ({yes}/{required})",
   "👍 Thanks for letting us know, {name}. If plans change, just reply *YES*.",
   "✅ We have a minyan! {yes}/{required} confirmed for {minyan} on {date} at {time}. See you there, {name}!",
   "Shalom {name}! You're now on the {minyan} WhatsApp list. You'll get a message the evening before asking if you're coming. 🙏",
+  "Shalom {name}! 👋\n\nAre you coming to the minyan tomorrow, {date} at *{time}*?\n📍 *{shul}*\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
+  "🚨 {name}, we are only *{missing}* short for the minyan on {date} at {time}! ({yes}/{required} confirmed)\n📍 {shul}\n\nCan you make it? {replyHint}{yesLink}",
+  "Shalom {name}! 👋\n\nVocê vem ao minyan amanhã, {date}, às *{time}*?\n📍 *{shul}*\n\n{replyHint}✅ Sim, eu vou:\n{yesLink}\n\n❌ Não posso:\n{noLink}",
+  "🚨 {name}, falta só *{missing}* para o minyan de {date} às {time}! ({yes}/{required} confirmados)\n📍 {shul}\n\nVocê pode vir? {replyHint}{yesLink}",
 ];
+
+// What {answer} becomes: "reply YES/NO" (Evolution), the links (CallMeBot), or both.
+export const ANSWER = {
+  en: {
+    reply: "Just reply *YES* or *NO* to this message.",
+    links: "✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
+  },
+  pt: {
+    reply: "Responda *SIM* ou *NÃO* a esta mensagem.",
+    links: "✅ Sim, eu vou:\n{yesLink}\n\n❌ Não posso:\n{noLink}",
+  },
+};
 
 export const REPLY_HINT = {
   en: "Just reply *YES* or *NO* to this message, or tap:\n\n",

@@ -1,5 +1,5 @@
 // Pure helpers (no Firebase imports) so they can be unit tested.
-const { TEMPLATES, OLD_DEFAULTS, REPLY_HINT, LOCALES } = require("./templates");
+const { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES } = require("./templates");
 
 const DEFAULT_SETTINGS = {
   // Shul name, shown in messages as {shul} (also {minyan}).
@@ -36,6 +36,8 @@ const DEFAULT_SETTINGS = {
   appUrl: "",
   // How WhatsApp messages are sent: "evolution" (your own number, replies work) or "callmebot".
   whatsappProvider: "evolution",
+  // Evolution: also put ✅/❌ links in the invitation (besides "reply YES/NO").
+  includeLinks: false,
   evolutionUrl: "",
   evolutionInstance: "minyan",
   evolutionApiKey: "",
@@ -125,6 +127,17 @@ function fillTemplate(tpl, vars) {
 /** Text inserted for {replyHint}: only when replies can be read (Evolution). */
 function replyHint(s) {
   return s.whatsappProvider === "evolution" ? REPLY_HINT[s.language] || REPLY_HINT.en : "";
+}
+
+/**
+ * Text for {answer}: how to answer. Evolution reads replies, so by default it's just
+ * "reply YES or NO"; CallMeBot can't, so it gets the ✅/❌ links.
+ */
+function answerText(s, yesLink, noLink) {
+  const a = ANSWER[s.language] || ANSWER.en;
+  const links = fillTemplate(a.links, { yesLink, noLink });
+  if (s.whatsappProvider !== "evolution") return links;
+  return s.includeLinks ? `${a.reply}\n\n${links}` : a.reply;
 }
 
 /** Texts the public pages (RSVP, sign-up) show, in the members' language. */
@@ -234,6 +247,7 @@ module.exports = {
   isPast,
   fillTemplate,
   replyHint,
+  answerText,
   apiText,
   TEMPLATES,
   parseReply,

@@ -42,13 +42,14 @@ const DEFAULTS = {
   joinRequiresApproval: true,
   appUrl: "",
   whatsappProvider: "evolution",
+  includeLinks: false,
   evolutionUrl: "",
   evolutionInstance: "minyan",
   evolutionApiKey: "",
 };
 const PLACEHOLDERS = {
-  inviteTemplate: ["{name}", "{shul}", "{date}", "{time}", "{replyHint}", "{yesLink}", "{noLink}", "{link}"],
-  reminderTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{replyHint}", "{yesLink}", "{noLink}"],
+  inviteTemplate: ["{name}", "{shul}", "{date}", "{time}", "{answer}", "{yesLink}", "{noLink}", "{link}"],
+  reminderTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{answer}", "{yesLink}", "{noLink}"],
   ackYesTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
   ackNoTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
   completeTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}"],
