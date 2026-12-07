@@ -169,6 +169,7 @@ function confirmBox(title, text, okLabel = "Confirm") {
 }
 
 async function withBusy(btn, fn) {
+  if (!btn) return fn();
   const html = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Working…';
@@ -438,6 +439,7 @@ function copy(text, msg) {
 }
 
 $("#sendInvitesBtn").onclick = async (e) => {
+  const btn = e.currentTarget; // read before any await: the browser clears it afterwards
   const n = state.members.filter((m) => m.active && !state.responses[m.id]).length;
   const ok = await confirmBox(
     "Send invitations?",
@@ -445,20 +447,21 @@ $("#sendInvitesBtn").onclick = async (e) => {
     "Send now",
   );
   if (!ok) return;
-  await withBusy(e.currentTarget, async () => {
+  await withBusy(btn, async () => {
     const r = await call("sendInvitesNow", { date: state.date });
     toast(`Sent ${r.sent}${r.failed ? `, ${r.failed} failed (see Messages)` : ""}`, r.failed > 0);
   });
 };
 
 $("#sendAlertBtn").onclick = async (e) => {
+  const btn = e.currentTarget; // read before any await: the browser clears it afterwards
   const ok = await confirmBox(
     "Send “need more people” alert?",
     "Everyone who hasn't confirmed gets a WhatsApp saying how many people are still missing.",
     "Send alert",
   );
   if (!ok) return;
-  await withBusy(e.currentTarget, async () => {
+  await withBusy(btn, async () => {
     const r = await call("sendAlertNow", { date: state.date });
     toast(`Alert sent to ${r.sent}${r.failed ? `, ${r.failed} failed` : ""}`, r.failed > 0);
   });
