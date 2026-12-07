@@ -152,9 +152,22 @@ function phoneVariants(digits) {
 }
 
 /** Normalise a phone number to +<digits> (CallMeBot wants the international format). */
-function normalizePhone(raw) {
-  const digits = String(raw || "").replace(/[^\d]/g, "");
-  return digits ? `+${digits}` : "";
+/**
+ * Normalise a phone number to +<country><number>.
+ * Numbers typed without a country code (e.g. "41 99999-8888" or "041 99999-8888")
+ * are treated as Brazilian and get +55.
+ */
+function normalizePhone(raw, defaultCountry = "55") {
+  const str = String(raw || "").trim();
+  let digits = str.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (str.startsWith("+")) return `+${digits}`;
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  if (digits.length <= 12 && digits.startsWith("0")) digits = digits.replace(/^0+/, "");
+  if (digits.length <= 11 && !(digits.startsWith(defaultCountry) && digits.length >= 12)) {
+    return `+${defaultCountry}${digits}`;
+  }
+  return `+${digits}`;
 }
 
 /**

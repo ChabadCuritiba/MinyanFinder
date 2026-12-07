@@ -129,10 +129,20 @@ function fmtTs(ts) {
     : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-const normalizePhone = (raw) => {
-  const d = String(raw || "").replace(/[^\d]/g, "");
-  return d ? `+${d}` : "";
-};
+// Keep in sync with normalizePhone in functions/lib/util.js.
+// Numbers without a country code are treated as Brazilian (+55).
+function normalizePhone(raw, defaultCountry = "55") {
+  const str = String(raw || "").trim();
+  let digits = str.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (str.startsWith("+")) return `+${digits}`;
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  if (digits.length <= 12 && digits.startsWith("0")) digits = digits.replace(/^0+/, "");
+  if (digits.length <= 11 && !(digits.startsWith(defaultCountry) && digits.length >= 12)) {
+    return `+${defaultCountry}${digits}`;
+  }
+  return `+${digits}`;
+}
 const newToken = () => {
   const a = new Uint8Array(12);
   crypto.getRandomValues(a);

@@ -53,6 +53,13 @@ test("fillTemplate keeps unknown placeholders", () => {
 
 test("normalizePhone", () => {
   assert.strictEqual(U.normalizePhone("+55 (41) 99999-1234"), "+5541999991234");
+  assert.strictEqual(U.normalizePhone("55 41 99999-1234"), "+5541999991234");
+  assert.strictEqual(U.normalizePhone("41 99999-1234"), "+5541999991234"); // local mobile
+  assert.strictEqual(U.normalizePhone("(41) 3333-4444"), "+554133334444"); // local landline
+  assert.strictEqual(U.normalizePhone("041 99999-1234"), "+5541999991234"); // with trunk 0
+  assert.strictEqual(U.normalizePhone("+972 50-123-4567"), "+972501234567"); // Israel with +
+  assert.strictEqual(U.normalizePhone("00972501234567"), "+972501234567");
+  assert.strictEqual(U.normalizePhone("+1 305 555 0100"), "+13055550100");
   assert.strictEqual(U.normalizePhone(""), "");
 });
 
