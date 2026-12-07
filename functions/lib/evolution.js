@@ -5,7 +5,8 @@
 function config(s) {
   return {
     url: String(s.evolutionUrl || "").trim().replace(/\/+$/, ""),
-    instance: String(s.evolutionInstance || "minyan").trim(),
+    instance: String(s.evolutionInstance || "minyan").trim().toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "minyan",
     apiKey: String(s.evolutionApiKey || "").trim(),
   };
 }

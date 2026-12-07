@@ -127,7 +127,7 @@ else
   echo " ⚠️  https://$DOMAIN is not answering yet."
   echo "    Check that ports 80 and 443 are open in your cloud's firewall"
   echo "    (Oracle: VCN → Security List → Ingress rules), then run this script again."
-  echo "    Logs:  cd ~/evolution && docker compose logs --tail=50"
+  echo "    Logs:  sudo docker compose -f $HOME/evolution/docker-compose.yml logs --tail=50"
 fi
 echo
 echo " Paste these into the Minyan dashboard → Settings → WhatsApp:"

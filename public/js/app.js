@@ -648,7 +648,10 @@ async function saveSettings() {
   if (!data.minyanName) data.minyanName = DEFAULTS.minyanName;
   if (!(data.required >= 1)) data.required = DEFAULTS.required;
   if (!(data.reminderMissing >= 1)) data.reminderMissing = DEFAULTS.reminderMissing;
-  if (!data.evolutionInstance) data.evolutionInstance = DEFAULTS.evolutionInstance;
+  // Used in URLs on the Evolution server: keep it to simple characters.
+  data.evolutionInstance = data.evolutionInstance.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")
+    || DEFAULTS.evolutionInstance;
   data.evolutionUrl = data.evolutionUrl.replace(/\/+$/, "");
   try {
     new Intl.DateTimeFormat("en", { timeZone: data.timezone || "x" });
