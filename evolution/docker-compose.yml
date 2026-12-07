@@ -1,0 +1,50 @@
+# Evolution API server for the Minyan app.
+# Runs Evolution + its database + Redis, behind Caddy for automatic HTTPS.
+#
+#   cp .env.example .env     # then edit DOMAIN, POSTGRES_PASSWORD, AUTHENTICATION_API_KEY
+#   docker compose up -d
+#
+# Your DOMAIN must point (DNS A record) at this server, with ports 80 and 443 open.
+
+services:
+  api:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: always
+    env_file: .env
+    environment:
+      SERVER_URL: https://${DOMAIN}
+      DATABASE_CONNECTION_URI: postgresql://evolution:${POSTGRES_PASSWORD}@postgres:5432/evolution?schema=evolution_api
+    depends_on: [postgres, redis]
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  postgres:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  caddy:
+    image: caddy:2
+    restart: always
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN} --to api:8080
+    volumes:
+      - caddy_data:/data
+
+volumes:
+  evolution_instances:
+  postgres_data:
+  redis_data:
+  caddy_data:

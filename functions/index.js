@@ -8,6 +8,7 @@ const crypto = require("crypto");
 
 const U = require("./lib/util");
 const { sendWhatsApp, sleep } = require("./lib/callmebot");
+const evolution = require("./lib/evolution");
 
 // São Paulo region: closest to Curitiba. Must match REGION in public/js/app.js and firebase.json.
 const REGION = "southamerica-east1";
@@ -31,6 +32,26 @@ function baseUrl(s) {
 }
 
 const newToken = () => crypto.randomBytes(12).toString("base64url");
+
+/** Send one WhatsApp message with whichever provider is selected in Settings. */
+function sendMessage(member, text, s) {
+  if (s.whatsappProvider === "evolution") return evolution.sendText(evolution.config(s), member.phone, text);
+  return sendWhatsApp(member.phone, member.apikey, text);
+}
+
+/** Secret that Evolution must include when calling our webhook. Created once. */
+async function webhookSecret() {
+  const ref = db.doc("settings/main");
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    let secret = snap.exists && snap.get("webhookSecret");
+    if (!secret) {
+      secret = crypto.randomBytes(18).toString("base64url");
+      tx.set(ref, { webhookSecret: secret }, { merge: true });
+    }
+    return secret;
+  });
+}
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
 async function ensureEvent(date, s) {
@@ -100,8 +121,9 @@ async function sendBatch(type, date, members, template, s) {
       link,
       yesLink: `${link}&a=yes`,
       noLink: `${link}&a=no`,
+      replyHint: U.replyHint(s),
     });
-    const r = await sendWhatsApp(m.phone, m.apikey, text);
+    const r = await sendMessage(m, text, s);
     r.ok ? sent++ : failed++;
     await db.collection("logs").add({
       at: FieldValue.serverTimestamp(),
@@ -112,7 +134,8 @@ async function sendBatch(type, date, members, template, s) {
       ok: r.ok,
       error: r.error || null,
     });
-    await sleep(350); // be gentle with CallMeBot
+    // Space messages out: gentle with CallMeBot, and looks less like spam to WhatsApp.
+    await sleep(s.whatsappProvider === "evolution" ? 1500 + Math.random() * 2000 : 350);
   }
   logger.info(`${type} for ${date}: ${sent} sent, ${failed} failed`);
   return { sent, failed };
@@ -259,12 +282,37 @@ exports.sendTestMessage = onCall(async (req) => {
   const s = await getSettings();
   const m = snap.data();
   const text = U.fillTemplate(s.welcomeTemplate, { name: firstName(m.name), minyan: s.minyanName });
-  const r = await sendWhatsApp(m.phone, m.apikey, text);
+  const r = await sendMessage(m, text, s);
   await db.collection("logs").add({
     at: FieldValue.serverTimestamp(), type: "test", date: null,
     memberId: id, name: m.name || "", ok: r.ok, error: r.error || null,
   });
   return r;
+});
+
+exports.evolutionStatus = onCall(async (req) => {
+  await requireAdmin(req);
+  const s = await getSettings();
+  try {
+    return await evolution.getState(evolution.config(s));
+  } catch (err) {
+    return { state: "error", error: `Can't reach the server: ${err.message}` };
+  }
+});
+
+exports.evolutionConnect = onCall({ timeoutSeconds: 120 }, async (req) => {
+  await requireAdmin(req);
+  const s = await getSettings();
+  const c = evolution.config(s);
+  if (!evolution.isConfigured(c)) {
+    return { state: "error", error: "Fill in the server address and API key, then save." };
+  }
+  const hook = `${baseUrl(s)}/api/evolution?key=${encodeURIComponent(await webhookSecret())}`;
+  try {
+    return await evolution.connect(c, hook);
+  } catch (err) {
+    return { state: "error", error: `Can't reach the server: ${err.message}` };
+  }
 });
 
 // ───────────────────────── public HTTP API (/api/*) ─────────────────────────
@@ -331,8 +379,12 @@ async function handleRsvp(req, res) {
 }
 
 async function handleJoin(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const s = await getSettings();
+  const needsKey = s.whatsappProvider !== "evolution";
+  if (req.method === "GET") {
+    return res.json({ minyan: s.minyanName, joinEnabled: s.joinEnabled !== false, needsKey });
+  }
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (s.joinEnabled === false) return res.status(403).json({ error: "Sign-ups are closed." });
 
   const b = req.body || {};
@@ -345,20 +397,29 @@ async function handleJoin(req, res) {
   if (phone.length < 9 || phone.length > 16) {
     return res.status(400).json({ error: "Enter your WhatsApp number with country code, e.g. +55 41 99999-9999." });
   }
-  if (!/^[A-Za-z0-9]{3,20}$/.test(apikey)) return res.status(400).json({ error: "That API key doesn't look right." });
-
-  const dup = await db.collection("members").where("phone", "==", phone).limit(1).get();
-  if (!dup.empty) return res.status(409).json({ error: "This number is already on the list." });
-
-  const text = U.fillTemplate(s.welcomeTemplate, { name: firstName(name), minyan: s.minyanName });
-  const r = await sendWhatsApp(phone, apikey, text);
-  if (!r.ok) {
-    return res.status(400).json({
-      error: "We couldn't send you a WhatsApp message. Please check your number and API key.",
-    });
+  if (needsKey && !/^[A-Za-z0-9]{3,20}$/.test(apikey)) {
+    return res.status(400).json({ error: "That API key doesn't look right." });
   }
 
+  const dup = await db.collection("members")
+    .where("phone", "in", U.phoneVariants(phone).map((d) => `+${d}`)).limit(1).get();
+  if (!dup.empty) return res.status(409).json({ error: "This number is already on the list." });
+
   const approval = s.joinRequiresApproval !== false;
+  const welcome = U.fillTemplate(s.welcomeTemplate, { name: firstName(name), minyan: s.minyanName });
+  if (needsKey) {
+    // CallMeBot: sending the welcome proves the number and key belong together.
+    const r = await sendWhatsApp(phone, apikey, welcome);
+    if (!r.ok) {
+      return res.status(400).json({
+        error: "We couldn't send you a WhatsApp message. Please check your number and API key.",
+      });
+    }
+  } else if (!approval) {
+    // Evolution: only message numbers an admin approved (or when approval is off).
+    await sendMessage({ phone }, welcome, s);
+  }
+
   await db.collection("members").add({
     name,
     phone,
@@ -372,12 +433,78 @@ async function handleJoin(req, res) {
   return res.json({ ok: true, pending: approval });
 }
 
+async function memberByPhone(digits) {
+  const variants = U.phoneVariants(digits).map((d) => `+${d}`);
+  const snap = await db.collection("members").where("phone", "in", variants).limit(1).get();
+  return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+}
+
+/** The minyan a WhatsApp reply refers to: tomorrow's if invites went out, else today's. */
+async function openEventDate(s, now) {
+  for (const date of [U.addDays(now.date, 1), now.date]) {
+    const snap = await db.doc(`events/${date}`).get();
+    if (!snap.exists) continue;
+    const ev = snap.data();
+    if ((ev.invitesSentAt || ev.reminderSentAt) && !U.isPast(date, ev.minyanTime || s.minyanTime, now)) {
+      return { date, ev };
+    }
+  }
+  return null;
+}
+
+// Evolution calls this for every incoming WhatsApp message.
+async function handleEvolution(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  const s = await getSettings();
+  if (!s.webhookSecret || req.query.key !== s.webhookSecret) return res.status(403).json({ error: "Forbidden" });
+
+  const body = req.body || {};
+  const event = String(body.event || "").toLowerCase().replace(/_/g, ".");
+  if (event !== "messages.upsert") return res.json({ ok: true, ignored: event });
+
+  const items = Array.isArray(body.data) ? body.data : [body.data];
+  const now = U.nowIn(s.timezone);
+  for (const d of items) {
+    const msg = evolution.parseIncoming(d);
+    if (!msg) continue;
+    const answer = U.parseReply(msg.text);
+    if (!answer) continue; // normal chat: leave it for a human to read
+
+    const member = await memberByPhone(msg.digits);
+    if (!member || !member.active) continue;
+    const open = await openEventDate(s, now);
+    if (!open) continue;
+
+    await db.doc(`events/${open.date}/responses/${member.id}`).set({
+      status: answer,
+      name: member.name || "",
+      via: "whatsapp",
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    const all = await db.collection(`events/${open.date}/responses`).where("status", "==", "yes").get();
+    const required = open.ev.required || s.required;
+    const ack = U.fillTemplate(answer === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
+      name: firstName(member.name),
+      minyan: s.minyanName,
+      date: U.formatDate(open.date, s.locale),
+      time: open.ev.minyanTime || s.minyanTime,
+      yes: all.size,
+      required,
+      missing: Math.max(0, required - all.size),
+    });
+    if (ack) await sendMessage(member, ack, s);
+  }
+  return res.json({ ok: true });
+}
+
 exports.api = onRequest({ cors: false }, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const path = req.path.replace(/^\/api/, "");
     if (path === "/rsvp") return await handleRsvp(req, res);
     if (path === "/join") return await handleJoin(req, res);
+    if (path === "/evolution") return await handleEvolution(req, res);
     return res.status(404).json({ error: "Not found" });
   } catch (err) {
     logger.error(err);

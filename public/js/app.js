@@ -40,18 +40,26 @@ const DEFAULTS = {
   joinEnabled: true,
   joinRequiresApproval: true,
   appUrl: "",
+  whatsappProvider: "evolution",
+  evolutionUrl: "",
+  evolutionInstance: "minyan",
+  evolutionApiKey: "",
   inviteTemplate:
-    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
+    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
   reminderTemplate:
-    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? Tap here:\n{yesLink}",
+    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {replyHint}{yesLink}",
+  ackYesTemplate: "✅ Thanks {name}, you're confirmed for {date} at {time}! ({yes}/{required})",
+  ackNoTemplate: "👍 Thanks for letting us know, {name}. If plans change, just reply *YES*.",
   completeTemplate:
     "✅ We have a minyan! {yes}/{required} confirmed for {minyan} on {date} at {time}. See you there, {name}!",
   welcomeTemplate:
     "Shalom {name}! You're now on the {minyan} WhatsApp list. You'll get a message the evening before asking if you're coming. 🙏",
 };
 const PLACEHOLDERS = {
-  inviteTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yesLink}", "{noLink}", "{link}"],
-  reminderTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{yesLink}", "{noLink}"],
+  inviteTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{replyHint}", "{yesLink}", "{noLink}", "{link}"],
+  reminderTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{replyHint}", "{yesLink}", "{noLink}"],
+  ackYesTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
+  ackNoTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
   completeTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}"],
   welcomeTemplate: ["{name}", "{minyan}"],
 };
@@ -83,6 +91,7 @@ const state = {
   responses: {},
   admins: [],
   logs: [],
+  wa: null, // WhatsApp (Evolution) connection state
 };
 let unsubs = [];
 let dateUnsubs = [];
@@ -222,6 +231,7 @@ function startListeners() {
       first = false;
       fillSettingsForm();
       pickDate(defaultDateMode());
+      if (state.settings.whatsappProvider === "evolution") checkWhatsApp();
     } else {
       renderOverview();
     }
@@ -293,7 +303,7 @@ $$("#tabs .tab").forEach((t) => (t.onclick = () => {
 function personRow(p, kind) {
   const sub = kind === "wait"
     ? esc(p.phone || "")
-    : `${p.via === "admin" ? "Set by admin" : "Replied"} ${esc(fmtTs(p.updatedAt))}`;
+    : `${p.via === "admin" ? "Set by admin" : p.via === "whatsapp" ? "Replied on WhatsApp" : "Replied"} ${esc(fmtTs(p.updatedAt))}`;
   const acts = [];
   if (kind !== "yes") acts.push(`<button class="icon-btn yes" title="Mark as coming" data-set="yes" data-id="${p.id}">${ICONS.check}</button>`);
   if (kind !== "no") acts.push(`<button class="icon-btn no" title="Mark as not coming" data-set="no" data-id="${p.id}">${ICONS.x}</button>`);
@@ -361,6 +371,9 @@ function renderOverview() {
   const isPast = state.date < nowL.date || (state.date === nowL.date && nowL.time >= time);
   const meta = [];
   if (s.paused) meta.push(`<span class="badge no"><span class="dot"></span>Automatic messages paused</span>`);
+  if (s.whatsappProvider === "evolution" && state.wa && state.wa.state !== "open") {
+    meta.push(`<span class="badge no"><span class="dot"></span>WhatsApp not connected (see Settings)</span>`);
+  }
   if (isPast) meta.push(`<span class="badge">Finished</span>`);
   meta.push(ev.invitesSentAt
     ? `<span class="badge accent">Invitations sent ${esc(fmtTs(ev.invitesSentAt))}</span>`
@@ -471,7 +484,7 @@ function renderMembers() {
   $("#membersBody").innerHTML = list.map((m) => `<tr>
       <td><div class="row"><span class="avatar">${esc(initials(m.name))}</span><strong>${esc(m.name)}</strong></div></td>
       <td class="mono">${esc(m.phone)}</td>
-      <td>${maskKey(m.apikey)}</td>
+      <td class="cmb-only">${maskKey(m.apikey)}</td>
       <td><label class="switch"><input type="checkbox" data-toggle="${m.id}" ${m.active ? "checked" : ""}><span class="track"></span></label></td>
       <td><div class="row" style="justify-content:flex-end">
         <button class="icon-btn" title="Send test message" data-test="${m.id}">${ICONS.msg}</button>
@@ -527,8 +540,14 @@ document.addEventListener("click", async (e) => {
 
   if (t.dataset.edit) return openMemberDialog(m);
   if (t.dataset.approve) {
-    await updateDoc(doc(db, "members", id), { active: true, pending: false }).catch((err) => toast(err.message, true));
-    return toast(`${m.name} approved`);
+    try {
+      await updateDoc(doc(db, "members", id), { active: true, pending: false });
+      toast(`${m.name} approved`);
+      if (isEvo()) await call("sendTestMessage", { memberId: id }); // welcome message
+    } catch (err) {
+      toast(err.message, true);
+    }
+    return;
   }
   if (t.dataset.del || t.dataset.reject) {
     const ok = await confirmBox(`Remove ${m.name}?`, "They will no longer receive messages.", "Remove");
@@ -536,7 +555,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.test) {
-    if (!m.apikey) return toast("Add the member's CallMeBot API key first", true);
+    if (!isEvo() && !m.apikey) return toast("Add the member's CallMeBot API key first", true);
     t.disabled = true;
     try {
       const r = await call("sendTestMessage", { memberId: id });
@@ -615,10 +634,12 @@ function fillSettingsForm() {
   });
   days = Array.isArray(s.minyanDays) && s.minyanDays.length === 7 ? [...s.minyanDays] : [...DEFAULTS.minyanDays];
   renderDays();
+  applyProvider();
 }
 
 $("#settingsForm").onsubmit = (e) => e.preventDefault();
-$("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
+
+async function saveSettings() {
   const data = { minyanDays: days };
   $$("[data-s]").forEach((el) => {
     const k = el.dataset.s;
@@ -627,13 +648,78 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   if (!data.minyanName) data.minyanName = DEFAULTS.minyanName;
   if (!(data.required >= 1)) data.required = DEFAULTS.required;
   if (!(data.reminderMissing >= 1)) data.reminderMissing = DEFAULTS.reminderMissing;
+  if (!data.evolutionInstance) data.evolutionInstance = DEFAULTS.evolutionInstance;
+  data.evolutionUrl = data.evolutionUrl.replace(/\/+$/, "");
   try {
     new Intl.DateTimeFormat("en", { timeZone: data.timezone || "x" });
   } catch {
     throw new Error("Unknown timezone. Use a name like America/Sao_Paulo");
   }
   await setDoc(doc(db, "settings", "main"), { ...data, updatedAt: serverTimestamp() }, { merge: true });
+}
+$("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
+  await saveSettings();
   toast("Settings saved");
+});
+
+// ── WhatsApp provider / Evolution connection ──
+
+const isEvo = () => ($("#providerSelect").value || state.settings.whatsappProvider) === "evolution";
+function applyProvider() {
+  document.body.classList.toggle("evo", isEvo());
+}
+$("#providerSelect").addEventListener("change", applyProvider);
+
+const WA_LABELS = {
+  open: ["Connected", "yes", "Messages are sent from your WhatsApp number."],
+  connecting: ["Waiting for QR scan", "wait", "Scan the QR code with the minyan phone."],
+  close: ["Disconnected", "no", "Click “Save & connect” and scan the QR code again."],
+  missing: ["Not connected yet", "wait", "Click “Save & connect” to link a WhatsApp number."],
+  not_configured: ["Not set up", "", "Fill in the server address and API key."],
+};
+function renderWa(st) {
+  state.wa = st;
+  const [label, cls, text] = WA_LABELS[st.state] || ["Error", "no", ""];
+  $("#waBadge").className = `badge ${cls}`;
+  $("#waBadge").innerHTML = `<span class="dot"></span>${esc(label)}`;
+  $("#waText").textContent = st.error || text;
+  if (st.state === "open") $("#waQr").hidden = true;
+  renderOverview();
+}
+async function checkWhatsApp() {
+  try {
+    renderWa(await call("evolutionStatus", {}));
+  } catch (err) {
+    renderWa({ state: "error", error: err.message });
+  }
+}
+$("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, checkWhatsApp);
+
+let qrTimer = null;
+$("#waConnectBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
+  await saveSettings();
+  const r = await call("evolutionConnect", {});
+  renderWa(r);
+  if (r.state === "open") return toast("WhatsApp is connected");
+  if (!r.qr) return;
+  $("#waQr img").src = r.qr;
+  $("#waQr").hidden = false;
+  clearInterval(qrTimer);
+  let ticks = 0;
+  qrTimer = setInterval(async () => {
+    ticks++;
+    const st = await call("evolutionStatus", {}).catch(() => null);
+    if (st && st.state === "open") {
+      clearInterval(qrTimer);
+      renderWa(st);
+      toast("WhatsApp connected 🎉");
+    } else if (ticks % 6 === 0) {
+      // QR codes expire after ~40s: fetch a fresh one.
+      const again = await call("evolutionConnect", {}).catch(() => null);
+      if (again && again.qr) $("#waQr img").src = again.qr;
+    }
+    if (ticks > 45) clearInterval(qrTimer); // stop after ~3 minutes
+  }, 4000);
 });
 
 function renderAdmins() {

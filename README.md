@@ -3,13 +3,13 @@
 A small Firebase website for getting a minyan together over WhatsApp.
 
 - **Admin dashboard** (Google sign-in, admins only): live count of who's coming, who said no and who hasn't replied. You can also manage the member list, see the message log and change settings.
-- **WhatsApp invitations** via [CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/). Every evening before a minyan day, each member gets *"Are you coming tomorrow?"* with a personal ✅ Yes / ❌ No link. One tap records the answer.
+- **WhatsApp invitations.** Every evening before a minyan day, each member gets *"Are you coming tomorrow?"*. They answer by **replying YES / NO** (or "sim" / "não", 👍, 1 / 2…) or by tapping their personal ✅ / ❌ link. Messages are sent with either:
+  - **[Evolution API](https://github.com/evolution-foundation/evolution-api)** (recommended): from your own WhatsApp number, on a small server you run. Members don't set anything up, and replies are read automatically.
+  - **[CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/)**: free, but every member must activate it once, and replies can't be read (links only).
 - **Automatic "only 1 missing!" alert.** When the count reaches 9/10 (configurable), everyone who hasn't confirmed gets an urgent message. When it reaches 10/10, everyone coming gets "We have a minyan!".
 - **Shabbat guard.** No automatic messages from Friday afternoon until Saturday night. Anything due in that window goes out after Shabbat. There's also a pause switch for Yom Tov.
 - **Self sign-up page** (`/join`). Members enter their name, number and CallMeBot key. The site checks the key by sending them a WhatsApp, and you approve them in the dashboard.
 
-> **Why links and not replying "yes" in WhatsApp?** CallMeBot can only *send* messages; it can't read replies.
-> The personal links make answering a single tap.
 
 ## Project layout
 
@@ -23,7 +23,9 @@ functions/         Cloud Functions (Node 20)
   index.js         Scheduler, Firestore trigger, admin actions, public /api
   lib/util.js      Date / Shabbat / alert logic (unit tested)
   lib/callmebot.js CallMeBot WhatsApp client
+  lib/evolution.js Evolution API client (send, connect/QR, parse replies)
 firestore.rules    Admin-only database access
+evolution/         docker-compose + .env for your own Evolution API server
 ```
 
 ## Setup (about 15 minutes)
@@ -59,7 +61,34 @@ firestore.rules    Admin-only database access
    You can add more admins later from **Settings → Admins** in the dashboard.
 6. Open `https://<your-project-id>.web.app`, sign in with Google and go to **Settings**. Set the minyan name, time, days and the time invitations go out.
 
-### Adding members
+### Connecting WhatsApp with Evolution API
+
+Evolution links a WhatsApp number the same way WhatsApp Web does (by scanning a QR code) and sends messages from it.
+
+**Use a separate number** (a cheap prepaid SIM in a spare phone), not your personal one. Evolution isn't an official WhatsApp product, so there is a small risk of the number being blocked. Sending a few dozen messages a day to people who know you is low-risk.
+
+1. **Get a small Linux server with Docker** (1 GB RAM is enough), e.g. a Hostinger VPS, or Oracle Cloud's "Always Free" tier.
+2. **Point a domain at it**, e.g. add a DNS `A` record `whatsapp.yourdomain.com` → the server's IP. Open ports 80 and 443.
+3. On the server, copy the [`evolution/`](evolution) folder from this repo, then:
+   ```bash
+   cd evolution && cp .env.example .env
+   ```
+   Edit `.env` and change `DOMAIN`, `POSTGRES_PASSWORD` and `AUTHENTICATION_API_KEY` (long random values). Then:
+   ```bash
+   docker compose up -d
+   ```
+   After a minute, `https://whatsapp.yourdomain.com` should answer with a JSON welcome message.
+4. In the dashboard, open **Settings → WhatsApp**:
+   - Send messages with: **Evolution API**
+   - Server address: `https://whatsapp.yourdomain.com`
+   - API key: the `AUTHENTICATION_API_KEY` from `.env`
+   - Click **Save & connect**. A QR code appears.
+5. On the minyan phone, open WhatsApp → **Settings → Linked devices → Link a device**, and scan it. The badge turns green: **Connected**.
+6. Add a member (yourself) and press 💬 to send a test message. Then reply "sim" to an invitation to check that answers come back.
+
+Keep the phone switched on and connected to the internet now and then, so WhatsApp keeps the link active. If it ever disconnects, the overview shows a red badge. Click **Save & connect** again and rescan.
+
+### Adding members (CallMeBot only)
 
 Each person activates CallMeBot once (it's free):
 
@@ -75,6 +104,7 @@ Use the 💬 button to send a test message.
 | When | What happens |
 |---|---|
 | Every 10 min (`tick`) | If tomorrow is a minyan day and the invite time has passed, send invitations to everyone who hasn't answered yet (once). Also catches up on alerts held back during Shabbat. |
+| Someone replies YES/NO on WhatsApp (Evolution) | `/api/evolution` webhook records the answer for the next open minyan (tomorrow's once invites went out, otherwise today's), and replies "✅ confirmed". Other messages are ignored, so normal chats still reach a human. |
 | Someone taps Yes/No (or an admin sets it) | `onResponseWrite` recounts. At *N missing* it sends the alert to everyone not confirmed (once per day). At *full* it sends "We have a minyan!" to everyone coming (once). |
 | Dashboard buttons | **Send invitations**: to everyone who hasn't replied. **Send "need more" alert**: manually, any time. |
 

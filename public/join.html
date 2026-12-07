@@ -15,9 +15,9 @@
 
       <div id="formWrap">
         <h1 style="text-align:center">Join the WhatsApp list</h1>
-        <p class="muted" style="text-align:center">Get a message the evening before asking if you're coming.</p>
+        <p class="muted" style="text-align:center">Get a WhatsApp the evening before asking if you're coming.</p>
 
-        <div class="callout" style="margin-bottom:20px">
+        <div class="callout" id="keyHelp" style="margin-bottom:20px" hidden>
           <div>
             <strong>First, activate WhatsApp messages (one time):</strong>
             <ol>
@@ -39,7 +39,7 @@
             <input id="phone" type="tel" autocomplete="tel" placeholder="+55 41 99999-9999" required>
             <span class="hint">With country code.</span>
           </div>
-          <div class="field">
+          <div class="field" id="keyField" hidden>
             <label for="apikey">CallMeBot API key</label>
             <input id="apikey" type="text" inputmode="numeric" autocomplete="off" placeholder="123456" required>
           </div>

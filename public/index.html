@@ -122,7 +122,14 @@
             <ul class="list" id="pendingList"></ul>
           </div>
 
-          <div class="callout">
+          <div class="callout evo-only">
+            <div>
+              <strong>Members don't need to set anything up.</strong>
+              <p class="small" style="margin-top:4px">Add their name and WhatsApp number. Ask them to save the minyan's WhatsApp number in their contacts, so the messages don't look like spam. They can answer by replying <strong>YES</strong> or <strong>NO</strong>.</p>
+            </div>
+          </div>
+
+          <div class="callout cmb-only">
             <div>
               <strong>How members get their WhatsApp API key (one time)</strong>
               <ol class="small">
@@ -136,7 +143,7 @@
           <div class="card">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Name</th><th>WhatsApp</th><th>API key</th><th>Active</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>WhatsApp</th><th class="cmb-only">API key</th><th>Active</th><th></th></tr></thead>
                 <tbody id="membersBody"></tbody>
               </table>
             </div>
@@ -169,6 +176,38 @@
         </div>
 
         <form class="card" id="settingsForm">
+          <div class="settings-section">
+            <div><h2>WhatsApp</h2><p>How the messages are sent.</p></div>
+            <div class="stack">
+              <div class="field"><label>Send messages with</label>
+                <select data-s="whatsappProvider" id="providerSelect">
+                  <option value="evolution">Evolution API: your own WhatsApp number, people can reply YES / NO</option>
+                  <option value="callmebot">CallMeBot: each member activates it themselves</option>
+                </select>
+              </div>
+              <div class="evo-only stack">
+                <div class="grid-2">
+                  <div class="field"><label>Server address</label><input type="url" data-s="evolutionUrl" placeholder="https://evolution.example.com"></div>
+                  <div class="field"><label>Instance name</label><input type="text" data-s="evolutionInstance" placeholder="minyan"><span class="hint">Any name, e.g. minyan.</span></div>
+                </div>
+                <div class="field"><label>API key</label><input type="password" data-s="evolutionApiKey" autocomplete="new-password"><span class="hint">The AUTHENTICATION_API_KEY of your Evolution server.</span></div>
+                <div class="wa-status">
+                  <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
+                  <div class="row">
+                    <button type="button" class="btn" id="waCheckBtn">Check status</button>
+                    <button type="button" class="btn primary" id="waConnectBtn">Save &amp; connect</button>
+                  </div>
+                  <div class="qr-box" id="waQr" hidden>
+                    <img alt="WhatsApp QR code">
+                    <p class="small muted">On the minyan phone open WhatsApp → <strong>Settings → Linked devices → Link a device</strong> and scan this code. It refreshes automatically.</p>
+                  </div>
+                </div>
+                <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
+                <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
+              </div>
+            </div>
+          </div>
+
           <div class="settings-section">
             <div><h2>Minyan</h2><p>What, when and how many.</p></div>
             <div class="stack">
@@ -293,7 +332,7 @@
       <h2 id="memberDialogTitle">Add member</h2>
       <div class="field"><label>Name</label><input type="text" id="mName" required maxlength="60"></div>
       <div class="field"><label>WhatsApp number</label><input type="tel" id="mPhone" placeholder="+55 41 99999-9999" required><span class="hint">With country code.</span></div>
-      <div class="field"><label>CallMeBot API key</label><input type="text" id="mKey" placeholder="123456"></div>
+      <div class="field cmb-only"><label>CallMeBot API key</label><input type="text" id="mKey" placeholder="123456"></div>
       <label class="switch"><input type="checkbox" id="mActive" checked><span class="track"></span>Active (receives messages)</label>
       <div class="dialog-actions">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>

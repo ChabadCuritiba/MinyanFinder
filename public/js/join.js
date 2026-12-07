@@ -1,6 +1,19 @@
 import { $, ICONS } from "./common.js";
 
 $("#logo").innerHTML = ICONS.logo;
+let needsKey = false;
+
+fetch("/api/join")
+  .then((r) => r.json())
+  .then((info) => {
+    needsKey = !!info.needsKey;
+    $("#keyHelp").hidden = !needsKey;
+    $("#keyField").hidden = !needsKey;
+    if (info.joinEnabled === false) {
+      $("#joinForm").innerHTML = '<p class="muted" style="text-align:center">Sign-ups are closed right now.</p>';
+    }
+  })
+  .catch(() => {});
 
 $("#joinForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -15,7 +28,7 @@ $("#joinForm").addEventListener("submit", async (ev) => {
       body: JSON.stringify({
         name: $("#name").value,
         phone: $("#phone").value,
-        apikey: $("#apikey").value,
+        apikey: needsKey ? $("#apikey").value : "",
         website: $("#website").value,
       }),
     });
@@ -25,7 +38,9 @@ $("#joinForm").addEventListener("submit", async (ev) => {
     $("#done").hidden = false;
     if (data.pending) {
       $("#doneText").textContent =
-        "We just sent you a welcome message on WhatsApp. An admin will approve you shortly.";
+        needsKey
+          ? "We just sent you a welcome message on WhatsApp. An admin will approve you shortly."
+          : "An admin will approve you shortly, and you'll get a welcome message on WhatsApp.";
     }
   } catch (err) {
     $("#msg").textContent = err.message;

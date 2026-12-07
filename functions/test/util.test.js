@@ -58,10 +58,37 @@ test("normalizePhone", () => {
 
 test("default invite renders links", () => {
   const t = U.fillTemplate(s.inviteTemplate, {
-    name: "Moshe", minyan: "Shacharit", date: U.formatDate("2026-12-06"), time: "07:00",
+    name: "Moshe", minyan: "Shacharit", date: U.formatDate("2026-12-06"), time: "07:00", replyHint: U.replyHint(s),
     yesLink: "https://x/r.html?e=1&t=2&a=yes", noLink: "https://x/r.html?e=1&t=2&a=no",
   });
   assert.match(t, /Sunday 6 December/);
   assert.match(t, /a=yes/);
   assert.doesNotMatch(t, /\{/);
+});
+
+test("parseReply understands short answers", () => {
+  for (const t of ["Sim", "sim!", "S", "yes", "1", "Vou sim", "👍", "✅ vou", "Confirmado", "כן", "ok"]) {
+    assert.strictEqual(U.parseReply(t), "yes", t);
+  }
+  for (const t of ["Não", "nao", "N", "no", "2", "Não vou conseguir", "❌", "👎", "לא", "infelizmente não"]) {
+    assert.strictEqual(U.parseReply(t), "no", t);
+  }
+  for (const t of ["", "Bom dia rabino, tudo bem?", "Quem mais vai?", "a".repeat(80)]) {
+    assert.strictEqual(U.parseReply(t), null, t);
+  }
+});
+
+test("phoneVariants handles the Brazilian 9th digit", () => {
+  assert.deepStrictEqual(U.phoneVariants("554188887777").sort(), ["554188887777", "5541988887777"].sort());
+  assert.deepStrictEqual(U.phoneVariants("5541988887777").sort(), ["554188887777", "5541988887777"].sort());
+  assert.deepStrictEqual(U.phoneVariants("972501234567"), ["972501234567"]);
+});
+
+test("replyHint only for Evolution, and blank lines collapse", () => {
+  const ev = U.withDefaults({ whatsappProvider: "evolution" });
+  const cb = U.withDefaults({ whatsappProvider: "callmebot" });
+  assert.match(U.replyHint(ev), /reply \*YES\*/);
+  assert.strictEqual(U.replyHint(cb), "");
+  const t = U.fillTemplate(cb.inviteTemplate, { replyHint: U.replyHint(cb), name: "A" });
+  assert.doesNotMatch(t, /\n\n\n/);
 });

@@ -31,10 +31,18 @@ const DEFAULT_SETTINGS = {
   joinRequiresApproval: true,
   // Public URL of the site. Empty = https://<project-id>.web.app
   appUrl: "",
+  // How WhatsApp messages are sent: "evolution" (your own number, replies work) or "callmebot".
+  whatsappProvider: "evolution",
+  evolutionUrl: "",
+  evolutionInstance: "minyan",
+  evolutionApiKey: "",
   inviteTemplate:
-    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
+    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
   reminderTemplate:
-    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? Tap here:\n{yesLink}",
+    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {replyHint}{yesLink}",
+  // Replies sent back when someone answers by WhatsApp (Evolution only).
+  ackYesTemplate: "✅ Thanks {name}, you're confirmed for {date} at {time}! ({yes}/{required})",
+  ackNoTemplate: "👍 Thanks for letting us know, {name}. If plans change, just reply *YES*.",
   completeTemplate:
     "✅ We have a minyan! {yes}/{required} confirmed for {minyan} on {date} at {time}. See you there, {name}!",
   welcomeTemplate:
@@ -103,7 +111,44 @@ function isPast(date, minyanTime, now) {
 }
 
 function fillTemplate(tpl, vars) {
-  return String(tpl || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+  return String(tpl || "")
+    .replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Text inserted for {replyHint}: only when replies can be read (Evolution). */
+function replyHint(s) {
+  return s.whatsappProvider === "evolution" ? "Just reply *YES* or *NO* to this message, or tap:\n\n" : "";
+}
+
+/**
+ * Understand a WhatsApp reply. Returns "yes", "no" or null.
+ * Works for Portuguese, English and Hebrew short answers, numbers and emoji.
+ */
+function parseReply(text) {
+  const raw = String(text || "").trim();
+  if (!raw || raw.length > 60) return null;
+  if (/^(👍|✅|✔️|☑️|🙋|💪|🙌)/u.test(raw)) return "yes";
+  if (/^(👎|❌|✖️|🚫|😔|😞)/u.test(raw)) return "no";
+  const t = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[!.,?*_~"'()]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(כן|אני בא|בא)( |$)/.test(t)) return "yes";
+  if (/^(לא)( |$)/.test(t)) return "no";
+  if (/^(nao|n|no|nope|2|negativo|infelizmente|hoje nao|amanha nao|nao vou|nao posso)( |$)/.test(t)) return "no";
+  if (/^(sim|s|yes|y|yep|yeah|1|vou|eu vou|estarei|estou|confirmo|confirmado|confirmada|presente|claro|positivo|ok|okay|com certeza|pode contar)( |$)/.test(t)) return "yes";
+  return null;
+}
+
+/** Brazilian mobiles may arrive with or without the 9th digit; return both forms. */
+function phoneVariants(digits) {
+  const d = String(digits || "").replace(/\D/g, "");
+  const out = [d];
+  if (d.startsWith("55")) {
+    if (d.length === 12) out.push(d.slice(0, 4) + "9" + d.slice(4));
+    if (d.length === 13 && d[4] === "9") out.push(d.slice(0, 4) + d.slice(5));
+  }
+  return [...new Set(out)];
 }
 
 /** Normalise a phone number to +<digits> (CallMeBot wants the international format). */
@@ -139,6 +184,9 @@ module.exports = {
   isShabbatQuiet,
   isPast,
   fillTemplate,
+  replyHint,
+  parseReply,
+  phoneVariants,
   normalizePhone,
   dueAutoMessages,
 };
