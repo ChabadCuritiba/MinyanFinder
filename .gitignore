@@ -5,3 +5,4 @@ node_modules/
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*
+!.env.example
