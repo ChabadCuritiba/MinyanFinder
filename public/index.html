@@ -212,12 +212,18 @@
             <div><h2>Minyan</h2><p>What, when and how many.</p></div>
             <div class="stack">
               <div class="grid-2">
-                <div class="field"><label>Name</label><input type="text" data-s="minyanName"></div>
-                <div class="field"><label>Time</label><input type="time" data-s="minyanTime"></div>
+                <div class="field"><label>Shul name</label><input type="text" data-s="minyanName" placeholder="Beit Chabad Curitiba"><span class="hint">Shown in the WhatsApp messages as 📍 <em>name</em> ({shul}).</span></div>
+                <div class="field"><label>Message language</label>
+                  <select data-s="language" id="languageSelect">
+                    <option value="pt">Português</option>
+                    <option value="en">English</option>
+                  </select>
+                  <span class="hint">WhatsApp messages and the pages members open.</span>
+                </div>
               </div>
               <div class="grid-2">
+                <div class="field"><label>Time</label><input type="time" data-s="minyanTime"></div>
                 <div class="field"><label>People needed</label><input type="number" min="1" max="100" data-s="required"></div>
-                <div></div>
               </div>
               <div class="field">
                 <label>Days that need RSVPs</label>
@@ -295,14 +301,6 @@
             <div class="stack">
               <div class="grid-2">
                 <div class="field"><label>Timezone</label><input type="text" data-s="timezone" placeholder="America/Sao_Paulo"></div>
-                <div class="field"><label>Date language</label>
-                  <select data-s="locale">
-                    <option value="en-GB">English</option>
-                    <option value="pt-BR">Português</option>
-                    <option value="he-IL">עברית</option>
-                    <option value="es-ES">Español</option>
-                  </select>
-                </div>
               </div>
               <div class="field"><label>Site address</label><input type="url" data-s="appUrl" placeholder="https://your-project.web.app"><span class="hint">Used in the WhatsApp links. Leave empty for the default Firebase address.</span></div>
             </div>

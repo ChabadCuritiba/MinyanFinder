@@ -10,6 +10,7 @@ import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import { $, $$, esc, initials, toast, ICONS } from "./common.js";
+import { TEMPLATES, OLD_DEFAULTS } from "./templates.js";
 
 // Always admins, even without a document in /admins.
 // Keep in sync with OWNER_EMAILS in functions/index.js and firestore.rules.
@@ -21,10 +22,10 @@ const REGION = "southamerica-east1";
 // Keep in sync with DEFAULT_SETTINGS in functions/lib/util.js
 const DEFAULTS = {
   minyanName: "Minyan",
+  language: "en",
   minyanTime: "07:00",
   required: 10,
   timezone: "America/Sao_Paulo",
-  locale: "en-GB",
   minyanDays: [true, true, true, true, true, true, false],
   inviteTime: "20:00",
   fridayInviteTime: "12:00",
@@ -44,25 +45,19 @@ const DEFAULTS = {
   evolutionUrl: "",
   evolutionInstance: "minyan",
   evolutionApiKey: "",
-  inviteTemplate:
-    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
-  reminderTemplate:
-    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {replyHint}{yesLink}",
-  ackYesTemplate: "✅ Thanks {name}, you're confirmed for {date} at {time}! ({yes}/{required})",
-  ackNoTemplate: "👍 Thanks for letting us know, {name}. If plans change, just reply *YES*.",
-  completeTemplate:
-    "✅ We have a minyan! {yes}/{required} confirmed for {minyan} on {date} at {time}. See you there, {name}!",
-  welcomeTemplate:
-    "Shalom {name}! You're now on the {minyan} WhatsApp list. You'll get a message the evening before asking if you're coming. 🙏",
 };
 const PLACEHOLDERS = {
-  inviteTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{replyHint}", "{yesLink}", "{noLink}", "{link}"],
-  reminderTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{replyHint}", "{yesLink}", "{noLink}"],
-  ackYesTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
-  ackNoTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
-  completeTemplate: ["{name}", "{minyan}", "{date}", "{time}", "{yes}", "{required}"],
-  welcomeTemplate: ["{name}", "{minyan}"],
+  inviteTemplate: ["{name}", "{shul}", "{date}", "{time}", "{replyHint}", "{yesLink}", "{noLink}", "{link}"],
+  reminderTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}", "{replyHint}", "{yesLink}", "{noLink}"],
+  ackYesTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
+  ackNoTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}", "{missing}"],
+  completeTemplate: ["{name}", "{shul}", "{date}", "{time}", "{yes}", "{required}"],
+  welcomeTemplate: ["{name}", "{shul}"],
 };
+const TEMPLATE_KEYS = Object.keys(TEMPLATES.en);
+const isDefaultText = (v) => !String(v || "").trim() ||
+  OLD_DEFAULTS.includes(String(v).trim()) ||
+  Object.values(TEMPLATES).some((t) => Object.values(t).includes(String(v).trim()));
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ───────────────────────── Firebase ─────────────────────────
@@ -640,9 +635,11 @@ $$(".placeholders").forEach((wrap) => {
 
 function fillSettingsForm() {
   const s = state.settings;
+  const lang = TEMPLATES[s.language] ? s.language : "en";
   $$("[data-s]").forEach((el) => {
     const v = s[el.dataset.s];
     if (el.type === "checkbox") el.checked = !!v;
+    else if (TEMPLATE_KEYS.includes(el.dataset.s) && isDefaultText(v)) el.value = TEMPLATES[lang][el.dataset.s];
     else el.value = v ?? "";
   });
   days = Array.isArray(s.minyanDays) && s.minyanDays.length === 7 ? [...s.minyanDays] : [...DEFAULTS.minyanDays];
@@ -652,6 +649,22 @@ function fillSettingsForm() {
 
 $("#settingsForm").onsubmit = (e) => e.preventDefault();
 
+// Switching language swaps the message texts for that language's versions.
+// Texts you edited yourself are only replaced after asking.
+$("#languageSelect").addEventListener("change", (e) => {
+  const lang = e.target.value;
+  const boxes = TEMPLATE_KEYS.map((k) => $(`[data-s="${k}"]`)).filter(Boolean);
+  const edited = boxes.filter((ta) => !isDefaultText(ta.value));
+  const replaceEdited = edited.length > 0 && confirm(
+    lang === "pt"
+      ? "Também substituir as mensagens que você editou pelas versões em português?"
+      : "Also replace the messages you edited with the English versions?");
+  for (const ta of boxes) {
+    if (!edited.includes(ta) || replaceEdited) ta.value = TEMPLATES[lang][ta.dataset.s];
+  }
+  toast(lang === "pt" ? "Mensagens em português. Clique em Salvar." : "Messages in English. Click Save.");
+});
+
 async function saveSettings() {
   const data = { minyanDays: days };
   $$("[data-s]").forEach((el) => {
@@ -659,6 +672,7 @@ async function saveSettings() {
     data[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
   });
   if (!data.minyanName) data.minyanName = DEFAULTS.minyanName;
+  for (const k of TEMPLATE_KEYS) if (isDefaultText(data[k])) data[k] = "";
   if (!(data.required >= 1)) data.required = DEFAULTS.required;
   if (!(data.reminderMissing >= 1)) data.reminderMissing = DEFAULTS.reminderMissing;
   // Used in URLs on the Evolution server: keep it to simple characters.

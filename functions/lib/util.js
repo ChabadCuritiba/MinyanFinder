@@ -1,11 +1,14 @@
 // Pure helpers (no Firebase imports) so they can be unit tested.
+const { TEMPLATES, OLD_DEFAULTS, REPLY_HINT, LOCALES } = require("./templates");
 
 const DEFAULT_SETTINGS = {
+  // Shul name, shown in messages as {shul} (also {minyan}).
   minyanName: "Minyan",
+  // Language of WhatsApp messages and of the pages members open: "en" or "pt".
+  language: "en",
   minyanTime: "07:00",
   required: 10,
   timezone: "America/Sao_Paulo",
-  locale: "en-GB",
   // Index 0 = Sunday … 6 = Saturday. Which days have a minyan that needs RSVPs.
   minyanDays: [true, true, true, true, true, true, false],
   // Time (the day BEFORE the minyan) when the "are you coming tomorrow?" message goes out.
@@ -36,17 +39,13 @@ const DEFAULT_SETTINGS = {
   evolutionUrl: "",
   evolutionInstance: "minyan",
   evolutionApiKey: "",
-  inviteTemplate:
-    "Shalom {name}! 👋\n\nAre you coming to *{minyan}* tomorrow, {date} at *{time}*?\n\n{replyHint}✅ Yes, I'm coming:\n{yesLink}\n\n❌ No, I can't:\n{noLink}",
-  reminderTemplate:
-    "🚨 {name}, we are only *{missing}* short for the {minyan} on {date} at {time}! ({yes}/{required} confirmed)\n\nCan you make it? {replyHint}{yesLink}",
-  // Replies sent back when someone answers by WhatsApp (Evolution only).
-  ackYesTemplate: "✅ Thanks {name}, you're confirmed for {date} at {time}! ({yes}/{required})",
-  ackNoTemplate: "👍 Thanks for letting us know, {name}. If plans change, just reply *YES*.",
-  completeTemplate:
-    "✅ We have a minyan! {yes}/{required} confirmed for {minyan} on {date} at {time}. See you there, {name}!",
-  welcomeTemplate:
-    "Shalom {name}! You're now on the {minyan} WhatsApp list. You'll get a message the evening before asking if you're coming. 🙏",
+  // Message texts: empty = the default for the chosen language (lib/templates.js).
+  inviteTemplate: "",
+  reminderTemplate: "",
+  completeTemplate: "",
+  welcomeTemplate: "",
+  ackYesTemplate: "",
+  ackNoTemplate: "",
 };
 
 function withDefaults(settings) {
@@ -55,6 +54,12 @@ function withDefaults(settings) {
   s.reminderMissing = Math.max(1, parseInt(s.reminderMissing, 10) || 1);
   if (!Array.isArray(s.minyanDays) || s.minyanDays.length !== 7) {
     s.minyanDays = DEFAULT_SETTINGS.minyanDays;
+  }
+  if (!TEMPLATES[s.language]) s.language = "en";
+  s.locale = LOCALES[s.language];
+  for (const k of Object.keys(TEMPLATES[s.language])) {
+    const v = String(s[k] || "").trim();
+    if (!v || OLD_DEFAULTS.includes(v)) s[k] = TEMPLATES[s.language][k];
   }
   return s;
 }
@@ -119,8 +124,39 @@ function fillTemplate(tpl, vars) {
 
 /** Text inserted for {replyHint}: only when replies can be read (Evolution). */
 function replyHint(s) {
-  return s.whatsappProvider === "evolution" ? "Just reply *YES* or *NO* to this message, or tap:\n\n" : "";
+  return s.whatsappProvider === "evolution" ? REPLY_HINT[s.language] || REPLY_HINT.en : "";
 }
+
+/** Texts the public pages (RSVP, sign-up) show, in the members' language. */
+const API_TEXT = {
+  en: {
+    linkInvalid: "This link is no longer valid.",
+    notFound: "We couldn't find you on the list.",
+    invalidAnswer: "Invalid answer.",
+    started: "This minyan already started.",
+    closed: "Sign-ups are closed.",
+    name: "Please enter your name.",
+    phone: "Enter your WhatsApp number with area code, e.g. 41 99999-9999.",
+    apikey: "That API key doesn't look right.",
+    duplicate: "This number is already on the list.",
+    sendFailed: "We couldn't send you a WhatsApp message. Please check your number and API key.",
+    error: "Something went wrong. Please try again.",
+  },
+  pt: {
+    linkInvalid: "Este link não é mais válido.",
+    notFound: "Não encontramos você na lista.",
+    invalidAnswer: "Resposta inválida.",
+    started: "Este minyan já começou.",
+    closed: "As inscrições estão fechadas.",
+    name: "Por favor, digite seu nome.",
+    phone: "Digite seu WhatsApp com DDD, por exemplo 41 99999-9999.",
+    apikey: "Essa chave de API não parece correta.",
+    duplicate: "Este número já está na lista.",
+    sendFailed: "Não conseguimos enviar uma mensagem no seu WhatsApp. Confira o número e a chave de API.",
+    error: "Algo deu errado. Tente novamente.",
+  },
+};
+const apiText = (s, key) => (API_TEXT[s && s.language] || API_TEXT.en)[key];
 
 /**
  * Understand a WhatsApp reply. Returns "yes", "no" or null.
@@ -198,6 +234,8 @@ module.exports = {
   isPast,
   fillTemplate,
   replyHint,
+  apiText,
+  TEMPLATES,
   parseReply,
   phoneVariants,
   normalizePhone,

@@ -11,14 +11,14 @@
 <body>
   <div class="center-page">
     <div class="card center-card fade-in" style="max-width:460px;text-align:left">
-      <div class="logo"><span class="logo-mark" id="logo"></span><span>Minyan</span></div>
+      <div class="logo"><span class="logo-mark" id="logo"></span><span id="shulName">Minyan</span></div>
 
       <div id="formWrap">
-        <h1 style="text-align:center">Join the WhatsApp list</h1>
-        <p class="muted" style="text-align:center">Get a WhatsApp the evening before asking if you're coming.</p>
+        <h1 style="text-align:center" data-i18n="title">Join the WhatsApp list</h1>
+        <p class="muted" style="text-align:center" data-i18n="sub">Get a WhatsApp the evening before asking if you're coming.</p>
 
         <div class="callout" id="keyHelp" style="margin-bottom:20px" hidden>
-          <div>
+          <div data-i18n="keyHelp">
             <strong>First, activate WhatsApp messages (one time):</strong>
             <ol>
               <li>Save <strong>+34 644 66 32 62</strong> in your contacts.</li>
@@ -31,13 +31,13 @@
 
         <form id="joinForm" class="stack" novalidate>
           <div class="field">
-            <label for="name">Your name</label>
+            <label for="name" data-i18n="name">Your name</label>
             <input id="name" type="text" autocomplete="name" required maxlength="60">
           </div>
           <div class="field">
-            <label for="phone">WhatsApp number</label>
+            <label for="phone" data-i18n="phone">WhatsApp number</label>
             <input id="phone" type="tel" autocomplete="tel" placeholder="+55 41 99999-9999" required>
-            <span class="hint">With country code.</span>
+            <span class="hint" data-i18n="phoneHint">With area code.</span>
           </div>
           <div class="field" id="keyField" hidden>
             <label for="apikey">CallMeBot API key</label>
@@ -51,8 +51,8 @@
 
       <div id="done" hidden style="text-align:center">
         <div style="font-size:48px;margin-bottom:8px">🎉</div>
-        <h1>You're in!</h1>
-        <p class="muted" id="doneText">Check WhatsApp — we just sent you a welcome message.</p>
+        <h1 data-i18n="done">You're in!</h1>
+        <p class="muted" id="doneText" data-i18n="doneText">Check WhatsApp — we just sent you a welcome message.</p>
       </div>
     </div>
   </div>

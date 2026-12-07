@@ -65,7 +65,7 @@ test("normalizePhone", () => {
 
 test("default invite renders links", () => {
   const t = U.fillTemplate(s.inviteTemplate, {
-    name: "Moshe", minyan: "Shacharit", date: U.formatDate("2026-12-06"), time: "07:00", replyHint: U.replyHint(s),
+    name: "Moshe", shul: "Beit Chabad", date: U.formatDate("2026-12-06"), time: "07:00", replyHint: U.replyHint(s),
     yesLink: "https://x/r.html?e=1&t=2&a=yes", noLink: "https://x/r.html?e=1&t=2&a=no",
   });
   assert.match(t, /Sunday 6 December/);
@@ -98,4 +98,47 @@ test("replyHint only for Evolution, and blank lines collapse", () => {
   assert.strictEqual(U.replyHint(cb), "");
   const t = U.fillTemplate(cb.inviteTemplate, { replyHint: U.replyHint(cb), name: "A" });
   assert.doesNotMatch(t, /\n\n\n/);
+});
+
+test("Portuguese: messages, date and reply hint", () => {
+  const pt = U.withDefaults({ language: "pt", whatsappProvider: "evolution", minyanName: "Beit Chabad Curitiba" });
+  assert.strictEqual(pt.locale, "pt-BR");
+  const t = U.fillTemplate(pt.inviteTemplate, {
+    name: "Moshe", shul: pt.minyanName, date: U.formatDate("2026-12-06", pt.locale), time: "07:00",
+    replyHint: U.replyHint(pt), yesLink: "Y", noLink: "N",
+  });
+  assert.match(t, /Você vem ao minyan amanhã, domingo, 6 de dezembro, às \*07:00\*\?/);
+  assert.match(t, /📍 \*Beit Chabad Curitiba\*/);
+  assert.match(t, /Responda \*SIM\* ou \*NÃO\*/);
+  assert.doesNotMatch(t, /\{/);
+});
+
+test("saved custom texts win over language defaults; empty falls back", () => {
+  const s1 = U.withDefaults({ language: "pt", inviteTemplate: "Oi {name}" });
+  assert.strictEqual(s1.inviteTemplate, "Oi {name}");
+  assert.match(s1.reminderTemplate, /falta só/);
+  const s2 = U.withDefaults({ language: "xx", inviteTemplate: "  " });
+  assert.strictEqual(s2.language, "en");
+  assert.match(s2.inviteTemplate, /Are you coming/);
+});
+
+test("every template has the same placeholders in both languages", () => {
+  const ph = (t) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+  for (const k of Object.keys(U.TEMPLATES.en)) assert.strictEqual(ph(U.TEMPLATES.pt[k]), ph(U.TEMPLATES.en[k]), k);
+});
+
+test("dashboard copy of the templates is identical to the server copy", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const src = fs.readFileSync(path.join(__dirname, "../../public/js/templates.js"), "utf8")
+    .replace(/^export const /gm, "const ");
+  const client = new Function(`${src}; return { TEMPLATES, OLD_DEFAULTS, REPLY_HINT, LOCALES };`)();
+  const server = require("../lib/templates");
+  assert.deepStrictEqual(client, { ...server });
+});
+
+test("old English default texts follow the chosen language", () => {
+  const { OLD_DEFAULTS } = require("../lib/templates");
+  const s = U.withDefaults({ language: "pt", inviteTemplate: OLD_DEFAULTS[0] });
+  assert.match(s.inviteTemplate, /Você vem ao minyan/);
 });

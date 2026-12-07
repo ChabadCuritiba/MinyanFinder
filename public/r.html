@@ -31,15 +31,15 @@
         </div>
 
         <div class="rsvp-choices">
-          <button class="choice yes" data-a="yes"><span class="emoji">👍</span>I'm coming</button>
-          <button class="choice no" data-a="no"><span class="emoji">🙏</span>Can't make it</button>
+          <button class="choice yes" data-a="yes"><span class="emoji">👍</span><span id="yesLabel">I'm coming</span></button>
+          <button class="choice no" data-a="no"><span class="emoji">🙏</span><span id="noLabel">Can't make it</span></button>
         </div>
 
         <div class="rsvp-result" id="result"></div>
 
         <div style="margin-top:20px;text-align:left">
           <div class="row" style="justify-content:space-between">
-            <span class="small muted">Confirmed so far</span>
+            <span class="small muted" id="soFar">Confirmed so far</span>
             <span class="small" style="font-weight:650" id="countText"></span>
           </div>
           <div class="meter" id="meter"><span style="width:0"></span></div>

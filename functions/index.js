@@ -113,6 +113,7 @@ async function sendBatch(type, date, members, template, s) {
       name: firstName(m.name),
       fullName: m.name,
       minyan: s.minyanName,
+      shul: s.minyanName,
       date: U.formatDate(date, s.locale),
       time: ev.minyanTime || s.minyanTime,
       yes,
@@ -282,7 +283,7 @@ exports.sendTestMessage = onCall(async (req) => {
   if (!snap.exists) throw new HttpsError("not-found", "Member not found");
   const s = await getSettings();
   const m = snap.data();
-  const text = U.fillTemplate(s.welcomeTemplate, { name: firstName(m.name), minyan: s.minyanName });
+  const text = U.fillTemplate(s.welcomeTemplate, { name: firstName(m.name), minyan: s.minyanName, shul: s.minyanName });
   const r = await sendMessage(m, text, s);
   await db.collection("logs").add({
     at: FieldValue.serverTimestamp(), type: "test", date: null,
@@ -332,6 +333,7 @@ async function rsvpView(date, member, s, now) {
   const ev = evSnap.exists ? evSnap.data() : {};
   const time = ev.minyanTime || s.minyanTime;
   return {
+    lang: s.language,
     name: firstName(member.name),
     minyan: s.minyanName,
     date,
@@ -352,16 +354,16 @@ async function handleRsvp(req, res) {
   const now = U.nowIn(s.timezone);
 
   if (!U.isValidDate(date) || date < U.addDays(now.date, -1) || date > U.addDays(now.date, 14)) {
-    return res.status(400).json({ error: "This link is no longer valid." });
+    return res.status(400).json({ error: U.apiText(s, "linkInvalid"), lang: s.language });
   }
   const member = await memberByToken(token);
-  if (!member) return res.status(404).json({ error: "We couldn't find you on the list." });
+  if (!member) return res.status(404).json({ error: U.apiText(s, "notFound"), lang: s.language });
 
   if (req.method === "POST") {
     const answer = src.a;
-    if (answer !== "yes" && answer !== "no") return res.status(400).json({ error: "Invalid answer." });
+    if (answer !== "yes" && answer !== "no") return res.status(400).json({ error: U.apiText(s, "invalidAnswer") });
     const view = await rsvpView(date, member, s, now);
-    if (view.closed) return res.status(409).json({ error: "This minyan already started.", ...view });
+    if (view.closed) return res.status(409).json({ error: U.apiText(s, "started"), ...view });
     await ensureEvent(date, s);
     await db.doc(`events/${date}/responses/${member.id}`).set({
       status: answer,
@@ -383,10 +385,10 @@ async function handleJoin(req, res) {
   const s = await getSettings();
   const needsKey = s.whatsappProvider !== "evolution";
   if (req.method === "GET") {
-    return res.json({ minyan: s.minyanName, joinEnabled: s.joinEnabled !== false, needsKey });
+    return res.json({ lang: s.language, minyan: s.minyanName, joinEnabled: s.joinEnabled !== false, needsKey });
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  if (s.joinEnabled === false) return res.status(403).json({ error: "Sign-ups are closed." });
+  if (s.joinEnabled === false) return res.status(403).json({ error: U.apiText(s, "closed") });
 
   const b = req.body || {};
   if (b.website) return res.json({ ok: true }); // honeypot
@@ -394,26 +396,26 @@ async function handleJoin(req, res) {
   const phone = U.normalizePhone(b.phone);
   const apikey = String(b.apikey || "").trim();
 
-  if (name.length < 2 || name.length > 60) return res.status(400).json({ error: "Please enter your name." });
+  if (name.length < 2 || name.length > 60) return res.status(400).json({ error: U.apiText(s, "name") });
   if (phone.length < 9 || phone.length > 16) {
-    return res.status(400).json({ error: "Enter your WhatsApp number with country code, e.g. +55 41 99999-9999." });
+    return res.status(400).json({ error: U.apiText(s, "phone") });
   }
   if (needsKey && !/^[A-Za-z0-9]{3,20}$/.test(apikey)) {
-    return res.status(400).json({ error: "That API key doesn't look right." });
+    return res.status(400).json({ error: U.apiText(s, "apikey") });
   }
 
   const dup = await db.collection("members")
     .where("phone", "in", U.phoneVariants(phone).map((d) => `+${d}`)).limit(1).get();
-  if (!dup.empty) return res.status(409).json({ error: "This number is already on the list." });
+  if (!dup.empty) return res.status(409).json({ error: U.apiText(s, "duplicate") });
 
   const approval = s.joinRequiresApproval !== false;
-  const welcome = U.fillTemplate(s.welcomeTemplate, { name: firstName(name), minyan: s.minyanName });
+  const welcome = U.fillTemplate(s.welcomeTemplate, { name: firstName(name), minyan: s.minyanName, shul: s.minyanName });
   if (needsKey) {
     // CallMeBot: sending the welcome proves the number and key belong together.
     const r = await sendWhatsApp(phone, apikey, welcome);
     if (!r.ok) {
       return res.status(400).json({
-        error: "We couldn't send you a WhatsApp message. Please check your number and API key.",
+        error: U.apiText(s, "sendFailed"),
       });
     }
   } else if (!approval) {
@@ -488,6 +490,7 @@ async function handleEvolution(req, res) {
     const ack = U.fillTemplate(answer === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
       name: firstName(member.name),
       minyan: s.minyanName,
+      shul: s.minyanName,
       date: U.formatDate(open.date, s.locale),
       time: open.ev.minyanTime || s.minyanTime,
       yes: all.size,
@@ -509,6 +512,6 @@ exports.api = onRequest({ cors: false }, async (req, res) => {
     return res.status(404).json({ error: "Not found" });
   } catch (err) {
     logger.error(err);
-    return res.status(500).json({ error: "Something went wrong. Please try again." });
+    return res.status(500).json({ error: "Something went wrong. Please try again. / Algo deu errado. Tente novamente." });
   }
 });

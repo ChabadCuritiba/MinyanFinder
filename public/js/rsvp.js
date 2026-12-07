@@ -7,6 +7,39 @@ const t = q.get("t");
 const preset = q.get("a");
 let busy = false;
 
+const T = {
+  en: {
+    hello: (n) => `Shalom, ${n}!`,
+    question: (m) => `Are you coming to ${m}?`,
+    started: "This minyan has already started.",
+    yes: "I'm coming",
+    no: "Can't make it",
+    soFar: "Confirmed so far",
+    more: (n) => `${n} more needed`,
+    complete: "Minyan complete 🎉",
+    thanksYes: "Thank you! We're counting on you. You can change your answer here anytime.",
+    thanksNo: "Thanks for letting us know. If plans change, just tap “I'm coming”.",
+    incomplete: "This link is incomplete. Please use the link from your WhatsApp message.",
+    error: "Something went wrong.",
+  },
+  pt: {
+    hello: (n) => `Shalom, ${n}!`,
+    question: (m) => `Você vem ao minyan?`,
+    started: "Este minyan já começou.",
+    yes: "Eu vou",
+    no: "Não posso",
+    soFar: "Confirmados até agora",
+    more: (n) => (n === 1 ? "falta 1" : `faltam ${n}`),
+    complete: "Minyan completo 🎉",
+    thanksYes: "Obrigado! Contamos com você. Você pode mudar sua resposta aqui quando quiser.",
+    thanksNo: "Obrigado por avisar. Se mudar de ideia, é só tocar em “Eu vou”.",
+    incomplete: "Este link está incompleto. Use o link da sua mensagem no WhatsApp.",
+    error: "Algo deu errado.",
+  },
+};
+let lang = (navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en";
+const tr = () => T[lang] || T.en;
+
 function showError(msg) {
   $("#loading").hidden = true;
   $("#content").hidden = true;
@@ -17,10 +50,16 @@ function showError(msg) {
 function render(v) {
   $("#loading").hidden = true;
   $("#content").hidden = false;
+  if (T[v.lang]) lang = v.lang;
+  const L = tr();
+  document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+  $("#yesLabel").textContent = L.yes;
+  $("#noLabel").textContent = L.no;
+  $("#soFar").textContent = L.soFar;
   $("#minyanName").textContent = v.minyan;
   document.title = `${v.minyan} · RSVP`;
-  $("#greeting").textContent = `Shalom, ${v.name}!`;
-  $("#question").textContent = v.closed ? "This minyan has already started." : `Are you coming to ${v.minyan}?`;
+  $("#greeting").textContent = L.hello(v.name);
+  $("#question").textContent = v.closed ? L.started : L.question(v.minyan);
   $("#whenLabel").textContent = v.dateLabel;
   $("#whenTime").textContent = v.time;
 
@@ -34,12 +73,12 @@ function render(v) {
   $("#meter").classList.toggle("full", v.yes >= v.required);
   const missing = v.required - v.yes;
   $("#countText").textContent = missing > 0
-    ? `${v.yes} / ${v.required} · ${missing} more needed`
-    : `${v.yes} / ${v.required} · Minyan complete 🎉`;
+    ? `${v.yes} / ${v.required} · ${L.more(missing)}`
+    : `${v.yes} / ${v.required} · ${L.complete}`;
 
   $("#result").textContent =
-    v.status === "yes" ? "Thank you! We're counting on you. You can change your answer here anytime." :
-    v.status === "no" ? "Thanks for letting us know. If plans change, just tap “I'm coming”." :
+    v.status === "yes" ? L.thanksYes :
+    v.status === "no" ? L.thanksNo :
     "";
 }
 
@@ -51,7 +90,7 @@ async function api(method, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong."), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error || tr().error), { data });
   return data;
 }
 
@@ -74,7 +113,7 @@ async function answer(a) {
 $$(".choice").forEach((b) => b.addEventListener("click", () => answer(b.dataset.a)));
 
 (async () => {
-  if (!e || !t) return showError("This link is incomplete. Please use the link from your WhatsApp message.");
+  if (!e || !t) return showError(tr().incomplete);
   try {
     const v = await api("GET");
     render(v);
