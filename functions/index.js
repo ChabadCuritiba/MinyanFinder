@@ -236,7 +236,8 @@ exports.tick = onSchedule(
 
 // Every time someone answers (via link or set by an admin) recount and check alerts.
 exports.onResponseWrite = onDocumentWritten(
-  { document: "events/{date}/responses/{memberId}", timeoutSeconds: 540 },
+  // Must run in the region that matches the Firestore database (nam5 = US multi-region → us-central1).
+  { document: "events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540 },
   async (e) => {
   const date = e.params.date;
   if (!U.isValidDate(date)) return;

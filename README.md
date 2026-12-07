@@ -33,7 +33,7 @@ evolution/         docker-compose + .env for your own Evolution API server
 1. **Create a Firebase project** at <https://console.firebase.google.com>.
    Switch it to the **Blaze (pay as you go)** plan. Cloud Functions and outgoing calls to CallMeBot need it. A single minyan's usage stays inside the free allowance.
 2. **Authentication** → Get started → Sign-in method → enable **Google**.
-3. **Firestore Database** → Create database → production mode. Pick the location `southamerica-east1 (São Paulo)`.
+3. **Firestore Database** → Create database → production mode. Any location works; if it is not `nam5` (US), change the `region` of `onResponseWrite` in `functions/index.js` to match it.
 4. Install the CLI and deploy:
 
    ```bash
