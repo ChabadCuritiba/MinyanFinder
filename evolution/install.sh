@@ -1,17 +1,38 @@
 #!/usr/bin/env bash
 # One-step setup of an Evolution API server for the Minyan app.
-# Run on a fresh Ubuntu server as root:   bash install.sh
+# Run on a fresh Ubuntu server:   sudo bash install.sh
+# Optional: DOMAIN=whatsapp.example.com sudo -E bash install.sh  (otherwise a free <ip>.sslip.io address is used)
 # It installs Docker if needed, writes ~/evolution/{.env,docker-compose.yml},
 # starts Evolution + Postgres + Redis + Caddy (HTTPS), and prints the API key.
 set -euo pipefail
 
 EVOLUTION_VERSION="2.3.8"
 
+if [ "$(id -u)" != 0 ]; then
+  echo "Please run as root:  sudo bash install.sh"; exit 1
+fi
+
+# No domain given: use a free automatic one based on the server's IP (1-2-3-4.sslip.io).
 if [ -z "${DOMAIN:-}" ]; then
-  read -rp "Domain for this server (e.g. whatsapp.chabadcuritiba.com): " DOMAIN
+  IP="$(curl -fsS4 https://api.ipify.org || curl -fsS4 https://ifconfig.me)"
+  DOMAIN="${IP//./-}.sslip.io"
 fi
 DOMAIN="$(echo "$DOMAIN" | sed -E 's#^https?://##; s#/.*$##' | tr 'A-Z' 'a-z')"
-[ -n "$DOMAIN" ] || { echo "A domain is required."; exit 1; }
+echo "Server address will be: https://$DOMAIN"
+
+# Small free servers have ~1 GB RAM: add 2 GB of swap so everything fits.
+if [ "$(swapon --show | wc -l)" = 0 ] && [ ! -f /swapfile ]; then
+  { fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile &&
+    echo "/swapfile none swap sw 0 0" >> /etc/fstab; } || echo "(Could not add swap. Continuing.)"
+fi
+
+# Oracle Cloud's Ubuntu images block ports 80/443 in iptables: open them.
+if command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -q "REJECT"; then
+  for port in 80 443; do
+    iptables -C INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null || iptables -I INPUT 5 -p tcp --dport $port -j ACCEPT
+  done
+  command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Installing Docker…"
@@ -104,8 +125,9 @@ if [ "${OK:-}" = 1 ]; then
   echo " ✅ Evolution API is running at https://$DOMAIN"
 else
   echo " ⚠️  https://$DOMAIN is not answering yet."
-  echo "    Check that the domain points to this server's IP and ports 80/443 are open,"
-  echo "    then run:  cd ~/evolution && docker compose logs --tail=50"
+  echo "    Check that ports 80 and 443 are open in your cloud's firewall"
+  echo "    (Oracle: VCN → Security List → Ingress rules), then run this script again."
+  echo "    Logs:  cd ~/evolution && docker compose logs --tail=50"
 fi
 echo
 echo " Paste these into the Minyan dashboard → Settings → WhatsApp:"
