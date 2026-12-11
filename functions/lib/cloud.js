@@ -1,0 +1,147 @@
+// Client for the official WhatsApp Business Platform (Cloud API, by Meta).
+// https://developers.facebook.com/docs/whatsapp/cloud-api
+//
+// Rules that shape how the app uses it:
+// - A business may only start a conversation with an approved *template*. So invitations
+//   and alerts go out as templates (with "Sim" / "Não" quick-reply buttons).
+// - Within 24 hours after a member last wrote to us (or tapped a button), normal text
+//   messages are allowed: that's how the "✅ confirmed" replies are sent.
+
+// Overridable for tests.
+const GRAPH = process.env.WHATSAPP_GRAPH_URL || "https://graph.facebook.com/v23.0";
+
+function config(s) {
+  return {
+    phoneNumberId: String(s.cloudPhoneNumberId || "").replace(/\D/g, ""),
+    token: String(s.cloudToken || "").trim(),
+    lang: s.language === "pt" ? "pt_BR" : "en",
+  };
+}
+
+const isConfigured = (c) => !!(c.phoneNumberId && c.token);
+
+async function call(c, method, path, body) {
+  const res = await fetch(`${GRAPH}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+/** Turn a Graph API error into something an admin can act on. */
+function errorText(r) {
+  const e = (r.data && r.data.error) || {};
+  const details = (e.error_data && e.error_data.details) || "";
+  switch (e.code) {
+    case 190:
+      return "The access token is invalid or expired. Create a permanent token and paste it in Settings.";
+    case 131047:
+      return "More than 24 hours since this person last wrote to the minyan number. WhatsApp only allows approved templates now.";
+    case 132001:
+      return `Template not found or not approved yet in this language (${details || e.message}).`;
+    case 132000:
+      return `The template has a different number of {{variables}} than expected (${details || e.message}).`;
+    case 131030:
+      return "This number isn't on the test recipient list. Add it in Meta (API Setup → To), or use a real business number.";
+    case 131026:
+      return "Message couldn't be delivered. This number may not have WhatsApp.";
+    default:
+      return `HTTP ${r.status}: ${e.message || JSON.stringify(r.data).slice(0, 200)}${details ? ` (${details})` : ""}`.slice(0, 300);
+  }
+}
+
+const digits = (phone) => String(phone || "").replace(/\D/g, "");
+
+async function send(c, phone, payload) {
+  if (!isConfigured(c)) return { ok: false, error: "WhatsApp Business API is not set up in Settings." };
+  const to = digits(phone);
+  if (!to) return { ok: false, error: "Missing phone number" };
+  try {
+    const r = await call(c, "POST", `/${c.phoneNumberId}/messages`, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      ...payload,
+    });
+    return r.ok ? { ok: true } : { ok: false, error: errorText(r) };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err).slice(0, 240) };
+  }
+}
+
+/** Free text. Only delivered within 24h after the member last wrote to us. */
+function sendText(c, phone, text) {
+  return send(c, phone, { type: "text", text: { body: text, preview_url: false } });
+}
+
+/**
+ * Send an approved template.
+ * `params`: values for {{1}}, {{2}} … in the template body.
+ * `buttons`: payloads for the template's quick-reply buttons, in order (e.g. ["yes:2026-12-12", "no:2026-12-12"]).
+ */
+function sendTemplate(c, phone, name, params, buttons = []) {
+  const components = [];
+  if (params.length) {
+    components.push({
+      type: "body",
+      // WhatsApp rejects empty values and values with newlines/tabs or 4+ spaces.
+      parameters: params.map((p) => ({ type: "text", text: String(p ?? "").replace(/\s+/g, " ").trim() || "-" })),
+    });
+  }
+  buttons.forEach((payload, i) => components.push({
+    type: "button",
+    sub_type: "quick_reply",
+    index: String(i),
+    parameters: [{ type: "payload", payload }],
+  }));
+  return send(c, phone, {
+    type: "template",
+    template: { name, language: { code: c.lang }, components },
+  });
+}
+
+/** Check the number and token: { state: "open", phone, name, quality } or an error. */
+async function getState(c) {
+  if (!isConfigured(c)) return { state: "not_configured" };
+  const r = await call(c, "GET", `/${c.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`);
+  if (!r.ok) return { state: "error", error: errorText(r) };
+  return {
+    state: "open",
+    phone: r.data.display_phone_number || "",
+    name: r.data.verified_name || "",
+    quality: r.data.quality_rating || "",
+  };
+}
+
+/**
+ * Pull the incoming messages out of a webhook POST.
+ * Returns [{ digits, text, payload, id, ts }]. Delivery receipts ("statuses") are skipped.
+ */
+function parseWebhook(body) {
+  const out = [];
+  for (const entry of (body && body.entry) || []) {
+    for (const change of entry.changes || []) {
+      const v = change.value || {};
+      for (const m of v.messages || []) {
+        const text =
+          (m.text && m.text.body) ||
+          (m.button && m.button.text) ||
+          (m.interactive && m.interactive.button_reply && m.interactive.button_reply.title) ||
+          (m.reaction && m.reaction.emoji) ||
+          "";
+        const payload =
+          (m.button && m.button.payload) ||
+          (m.interactive && m.interactive.button_reply && m.interactive.button_reply.id) ||
+          "";
+        const d = digits(m.from);
+        if (d) out.push({ digits: d, text: String(text), payload: String(payload), id: String(m.id || ""), ts: Number(m.timestamp) || 0 });
+      }
+    }
+  }
+  return out;
+}
+
+module.exports = { config, isConfigured, sendText, sendTemplate, getState, parseWebhook };

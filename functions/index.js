@@ -9,6 +9,7 @@ const crypto = require("crypto");
 const U = require("./lib/util");
 const { sendWhatsApp, sleep } = require("./lib/callmebot");
 const evolution = require("./lib/evolution");
+const cloud = require("./lib/cloud");
 
 // São Paulo region: closest to Curitiba. Must match REGION in public/js/app.js and firebase.json.
 const REGION = "southamerica-east1";
@@ -33,9 +34,26 @@ function baseUrl(s) {
 
 const newToken = () => crypto.randomBytes(12).toString("base64url");
 
-/** Send one WhatsApp message with whichever provider is selected in Settings. */
-function sendMessage(member, text, s) {
+const TEMPLATE_SETTING = {
+  invite: "cloudInviteTemplate",
+  reminder: "cloudReminderTemplate",
+  complete: "cloudCompleteTemplate",
+  welcome: "cloudWelcomeTemplate",
+};
+
+/**
+ * Send one WhatsApp message with whichever provider is selected in Settings.
+ * `kind` + `vars` let the official API send the matching approved template instead of `text`.
+ */
+function sendMessage(member, text, s, kind = null, vars = {}) {
   if (s.whatsappProvider === "evolution") return evolution.sendText(evolution.config(s), member.phone, text);
+  if (s.whatsappProvider === "cloud") {
+    const c = cloud.config(s);
+    const tpl = kind && String(s[TEMPLATE_SETTING[kind]] || "").trim();
+    if (!tpl) return cloud.sendText(c, member.phone, text);
+    const buttons = kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
+    return cloud.sendTemplate(c, member.phone, tpl, U.templateParams(kind, { ...vars, date: vars.dateLabel }), buttons);
+  }
   return sendWhatsApp(member.phone, member.apikey, text);
 }
 
@@ -109,7 +127,7 @@ async function sendBatch(type, date, members, template, s) {
       await db.doc(`members/${m.id}`).update({ token: m.token });
     }
     const link = `${base}/r.html?e=${date}&t=${m.token}`;
-    const text = U.fillTemplate(template, {
+    const vars = {
       name: firstName(m.name),
       fullName: m.name,
       minyan: s.minyanName,
@@ -124,8 +142,9 @@ async function sendBatch(type, date, members, template, s) {
       noLink: `${link}&a=no`,
       replyHint: U.replyHint(s),
       answer: U.answerText(s, `${link}&a=yes`, `${link}&a=no`),
-    });
-    const r = await sendMessage(m, text, s);
+    };
+    const text = U.fillTemplate(template, vars);
+    const r = await sendMessage(m, text, s, type, { ...vars, date, dateLabel: vars.date });
     r.ok ? sent++ : failed++;
     await db.collection("logs").add({
       at: FieldValue.serverTimestamp(),
@@ -137,7 +156,8 @@ async function sendBatch(type, date, members, template, s) {
       error: r.error || null,
     });
     // Space messages out: gentle with CallMeBot, and looks less like spam to WhatsApp.
-    await sleep(s.whatsappProvider === "evolution" ? 1500 + Math.random() * 2000 : 350);
+    await sleep(s.whatsappProvider === "evolution" ? 1500 + Math.random() * 2000 :
+      s.whatsappProvider === "cloud" ? 100 : 350);
   }
   logger.info(`${type} for ${date}: ${sent} sent, ${failed} failed`);
   return { sent, failed };
@@ -284,8 +304,9 @@ exports.sendTestMessage = onCall(async (req) => {
   if (!snap.exists) throw new HttpsError("not-found", "Member not found");
   const s = await getSettings();
   const m = snap.data();
-  const text = U.fillTemplate(s.welcomeTemplate, { name: firstName(m.name), minyan: s.minyanName, shul: s.minyanName });
-  const r = await sendMessage(m, text, s);
+  const vars = { name: firstName(m.name), minyan: s.minyanName, shul: s.minyanName };
+  const text = U.fillTemplate(s.welcomeTemplate, vars);
+  const r = await sendMessage(m, text, s, "welcome", vars);
   await db.collection("logs").add({
     at: FieldValue.serverTimestamp(), type: "test", date: null,
     memberId: id, name: m.name || "", ok: r.ok, error: r.error || null,
@@ -296,6 +317,15 @@ exports.sendTestMessage = onCall(async (req) => {
 exports.evolutionStatus = onCall(async (req) => {
   await requireAdmin(req);
   const s = await getSettings();
+  if (s.whatsappProvider === "cloud") {
+    const key = await webhookSecret();
+    const webhook = { url: `${baseUrl(s)}/api/whatsapp?key=${encodeURIComponent(key)}`, verifyToken: key };
+    try {
+      return { ...(await cloud.getState(cloud.config(s))), webhook, lastIncomingAt: s.cloudLastIncomingAt || null };
+    } catch (err) {
+      return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
+    }
+  }
   try {
     return await evolution.getState(evolution.config(s));
   } catch (err) {
@@ -384,7 +414,7 @@ async function handleRsvp(req, res) {
 
 async function handleJoin(req, res) {
   const s = await getSettings();
-  const needsKey = s.whatsappProvider !== "evolution";
+  const needsKey = s.whatsappProvider === "callmebot";
   if (req.method === "GET") {
     return res.json({ lang: s.language, minyan: s.minyanName, joinEnabled: s.joinEnabled !== false, needsKey });
   }
@@ -410,7 +440,8 @@ async function handleJoin(req, res) {
   if (!dup.empty) return res.status(409).json({ error: U.apiText(s, "duplicate") });
 
   const approval = s.joinRequiresApproval !== false;
-  const welcome = U.fillTemplate(s.welcomeTemplate, { name: firstName(name), minyan: s.minyanName, shul: s.minyanName });
+  const welcomeVars = { name: firstName(name), minyan: s.minyanName, shul: s.minyanName };
+  const welcome = U.fillTemplate(s.welcomeTemplate, welcomeVars);
   if (needsKey) {
     // CallMeBot: sending the welcome proves the number and key belong together.
     const r = await sendWhatsApp(phone, apikey, welcome);
@@ -421,7 +452,7 @@ async function handleJoin(req, res) {
     }
   } else if (!approval) {
     // Evolution: only message numbers an admin approved (or when approval is off).
-    await sendMessage({ phone }, welcome, s);
+    await sendMessage({ phone }, welcome, s, "welcome", welcomeVars);
   }
 
   await db.collection("members").add({
@@ -444,8 +475,10 @@ async function memberByPhone(digits) {
 }
 
 /** The minyan a WhatsApp reply refers to: tomorrow's if invites went out, else today's. */
-async function openEventDate(s, now) {
-  for (const date of [U.addDays(now.date, 1), now.date]) {
+async function openEventDate(s, now, preferred = null) {
+  // A tapped button says exactly which minyan it was for.
+  const dates = preferred ? [preferred] : [U.addDays(now.date, 1), now.date];
+  for (const date of dates) {
     const snap = await db.doc(`events/${date}`).get();
     if (!snap.exists) continue;
     const ev = snap.data();
@@ -454,6 +487,59 @@ async function openEventDate(s, now) {
     }
   }
   return null;
+}
+
+/**
+ * Record a WhatsApp answer ({ digits, text, payload?, id, ts }) and reply once.
+ * Shared by the Evolution and official-API webhooks.
+ */
+async function processReply(s, now, msg) {
+  const button = U.parsePayload(msg.payload);
+  const answer = button ? button.answer : U.parseReply(msg.text);
+  if (!answer) return; // normal chat: leave it for a human to read
+
+  const member = await memberByPhone(msg.digits);
+  if (!member || !member.active) return;
+  const open = await openEventDate(s, now, button && button.date);
+  if (!open) return;
+
+  // Record the answer and decide on a reply in one transaction, so the same message
+  // delivered twice (webhook retries) or a burst of messages gets at most one reply.
+  const ref = db.doc(`events/${open.date}/responses/${member.id}`);
+  const shouldReply = await db.runTransaction(async (tx) => {
+    const prev = (await tx.get(ref)).data() || {};
+    if (msg.id && prev.lastMsgId === msg.id) return false; // exact duplicate
+    const changed = prev.status !== answer;
+    if (!changed) return false; // same answer again: nothing to record or reply
+    const lastAck = prev.ackAt ? prev.ackAt.toMillis() : 0;
+    const ackCount = prev.ackCount || 0;
+    // Reply only when the answer changes, at most once a minute and 5 times a day.
+    const reply = Date.now() - lastAck > 60 * 1000 && ackCount < 5;
+    tx.set(ref, {
+      status: answer,
+      name: member.name || "",
+      via: "whatsapp",
+      lastMsgId: msg.id || null,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...(reply ? { ackAt: Timestamp.now(), ackCount: ackCount + 1 } : {}),
+    }, { merge: true });
+    return reply;
+  });
+  if (!shouldReply) return;
+
+  const all = await db.collection(`events/${open.date}/responses`).where("status", "==", "yes").get();
+  const required = open.ev.required || s.required;
+  const ack = U.fillTemplate(answer === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
+    name: firstName(member.name),
+    minyan: s.minyanName,
+    shul: s.minyanName,
+    date: U.formatDate(open.date, s.locale),
+    time: open.ev.minyanTime || s.minyanTime,
+    yes: all.size,
+    required,
+    missing: Math.max(0, required - all.size),
+  });
+  if (ack) await sendMessage(member, ack, s);
 }
 
 // Evolution calls this for every incoming WhatsApp message.
@@ -476,51 +562,30 @@ async function handleEvolution(req, res) {
     if (self[0] && U.phoneVariants(msg.digits).some((v) => self.includes(v))) continue;
     // Old messages re-delivered after the phone reconnects: don't answer them.
     if (msg.ts && Date.now() / 1000 - msg.ts > 15 * 60) continue;
-    const answer = U.parseReply(msg.text);
-    if (!answer) continue; // normal chat: leave it for a human to read
+    await processReply(s, now, msg);
+  }
+  return res.json({ ok: true });
+}
 
-    const member = await memberByPhone(msg.digits);
-    if (!member || !member.active) continue;
-    const open = await openEventDate(s, now);
-    if (!open) continue;
+// Meta calls this for incoming WhatsApp Business messages (and to verify the URL once).
+async function handleCloud(req, res) {
+  const s = await getSettings();
+  if (req.method === "GET") {
+    const q = req.query;
+    if (q["hub.mode"] === "subscribe" && s.webhookSecret && q["hub.verify_token"] === s.webhookSecret) {
+      return res.status(200).send(String(q["hub.challenge"] || ""));
+    }
+    return res.status(403).send("Forbidden");
+  }
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  if (!s.webhookSecret || req.query.key !== s.webhookSecret) return res.status(403).json({ error: "Forbidden" });
 
-    // Record the answer and decide on a reply in one transaction, so the same message
-    // delivered twice (webhook retries) or a burst of messages gets at most one reply.
-    const ref = db.doc(`events/${open.date}/responses/${member.id}`);
-    const shouldReply = await db.runTransaction(async (tx) => {
-      const prev = (await tx.get(ref)).data() || {};
-      if (msg.id && prev.lastMsgId === msg.id) return false; // exact duplicate
-      const changed = prev.status !== answer;
-      if (!changed) return false; // same answer again: nothing to record or reply
-      const lastAck = prev.ackAt ? prev.ackAt.toMillis() : 0;
-      const ackCount = prev.ackCount || 0;
-      // Reply only when the answer changes, at most once a minute and 5 times a day.
-      const reply = Date.now() - lastAck > 60 * 1000 && ackCount < 5;
-      tx.set(ref, {
-        status: answer,
-        name: member.name || "",
-        via: "whatsapp",
-        lastMsgId: msg.id || null,
-        updatedAt: FieldValue.serverTimestamp(),
-        ...(reply ? { ackAt: Timestamp.now(), ackCount: ackCount + 1 } : {}),
-      }, { merge: true });
-      return reply;
-    });
-    if (!shouldReply) continue;
-
-    const all = await db.collection(`events/${open.date}/responses`).where("status", "==", "yes").get();
-    const required = open.ev.required || s.required;
-    const ack = U.fillTemplate(answer === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
-      name: firstName(member.name),
-      minyan: s.minyanName,
-      shul: s.minyanName,
-      date: U.formatDate(open.date, s.locale),
-      time: open.ev.minyanTime || s.minyanTime,
-      yes: all.size,
-      required,
-      missing: Math.max(0, required - all.size),
-    });
-    if (ack) await sendMessage(member, ack, s);
+  const msgs = cloud.parseWebhook(req.body || {});
+  if (msgs.length) await db.doc("settings/main").set({ cloudLastIncomingAt: Timestamp.now() }, { merge: true });
+  const now = U.nowIn(s.timezone);
+  for (const msg of msgs) {
+    if (msg.ts && Date.now() / 1000 - msg.ts > 15 * 60) continue; // late re-delivery
+    await processReply(s, now, msg);
   }
   return res.json({ ok: true });
 }
@@ -532,6 +597,7 @@ exports.api = onRequest({ cors: false }, async (req, res) => {
     if (path === "/rsvp") return await handleRsvp(req, res);
     if (path === "/join") return await handleJoin(req, res);
     if (path === "/evolution") return await handleEvolution(req, res);
+    if (path === "/whatsapp") return await handleCloud(req, res);
     return res.status(404).json({ error: "Not found" });
   } catch (err) {
     logger.error(err);

@@ -125,7 +125,7 @@
             <ul class="list" id="pendingList"></ul>
           </div>
 
-          <div class="callout evo-only">
+          <div class="callout reply-only">
             <div>
               <strong>Members don't need to set anything up.</strong>
               <p class="small" style="margin-top:4px">Add their name and WhatsApp number. Ask them to save the minyan's WhatsApp number in their contacts, so the messages don't look like spam. They can answer by replying <strong>YES</strong> or <strong>NO</strong>.</p>
@@ -184,6 +184,7 @@
             <div class="stack">
               <div class="field"><label>Send messages with</label>
                 <select data-s="whatsappProvider" id="providerSelect">
+                  <option value="cloud">WhatsApp Business API (official, by Meta): tap buttons Sim / Não</option>
                   <option value="evolution">Evolution API: your own WhatsApp number, people can reply YES / NO</option>
                   <option value="callmebot">CallMeBot: each member activates it themselves</option>
                 </select>
@@ -205,6 +206,36 @@
                     <p class="small muted">On the minyan phone open WhatsApp → <strong>Settings → Linked devices → Link a device</strong> and scan this code. It refreshes automatically.</p>
                   </div>
                 </div>
+              </div>
+              <div class="cloud-only stack">
+                <div class="grid-2">
+                  <div class="field"><label>Phone number ID</label><input type="text" inputmode="numeric" data-s="cloudPhoneNumberId" placeholder="123456789012345"><span class="hint">Meta → WhatsApp → API Setup. Not the phone number itself.</span></div>
+                  <div class="field"><label>Access token</label><input type="password" data-s="cloudToken" autocomplete="new-password" placeholder="EAA…"><span class="hint">Use a permanent (System User) token. The one on API Setup expires after 24 hours.</span></div>
+                </div>
+                <div class="wa-status">
+                  <div class="row"><span class="badge" id="cloudBadge">Not checked</span><span class="small muted" id="cloudText"></span></div>
+                  <div class="row"><button type="button" class="btn primary" id="cloudCheckBtn">Save &amp; check</button></div>
+                  <div class="stack" id="cloudHook" hidden>
+                    <p class="small muted">For replies: in Meta → WhatsApp → <strong>Configuration → Webhook</strong> → Edit, paste these two values, click <strong>Verify and save</strong>, then subscribe to <strong>messages</strong>.</p>
+                    <div class="field"><label>Callback URL</label><div class="row nowrap"><input type="text" id="cloudHookUrl" readonly><button type="button" class="btn" data-copyfield="#cloudHookUrl">Copy</button></div></div>
+                    <div class="field"><label>Verify token</label><div class="row nowrap"><input type="text" id="cloudHookToken" readonly><button type="button" class="btn" data-copyfield="#cloudHookToken">Copy</button></div></div>
+                  </div>
+                </div>
+                <div class="grid-2">
+                  <div class="field"><label>Invitation template</label><input type="text" data-s="cloudInviteTemplate" placeholder="minyan_convite"></div>
+                  <div class="field"><label>Alert template</label><input type="text" data-s="cloudReminderTemplate" placeholder="minyan_alerta"></div>
+                </div>
+                <div class="grid-2">
+                  <div class="field"><label>"Minyan complete" template <span class="muted">(optional)</span></label><input type="text" data-s="cloudCompleteTemplate" placeholder="minyan_completo"></div>
+                  <div class="field"><label>Welcome template <span class="muted">(optional)</span></label><input type="text" data-s="cloudWelcomeTemplate" placeholder="minyan_boas_vindas"></div>
+                </div>
+                <p class="small muted">WhatsApp only lets a business start a chat with a template that Meta approved. Without the optional ones, those messages only reach people who wrote to the minyan number in the last 24 hours.</p>
+                <details class="tpl-guide">
+                  <summary>How to create the templates</summary>
+                  <div id="cloudGuide"></div>
+                </details>
+              </div>
+              <div class="reply-only stack">
                 <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
                 <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
               </div>
@@ -248,7 +279,7 @@
                 <textarea data-s="inviteTemplate" rows="10"></textarea>
                 <div class="placeholders" data-for="inviteTemplate"></div>
               </div>
-              <div class="evo-only">
+              <div class="reply-only">
                 <label class="switch"><input type="checkbox" data-s="includeLinks"><span class="track"></span>Also add ✅ / ❌ links</label>
                 <span class="hint">Off: members just reply SIM or NÃO (YES / NO). On: the message also has links they can tap. {answer} is where this goes.</span>
               </div>

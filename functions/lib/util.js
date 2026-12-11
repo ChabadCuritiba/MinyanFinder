@@ -41,6 +41,15 @@ const DEFAULT_SETTINGS = {
   evolutionUrl: "",
   evolutionInstance: "minyan",
   evolutionApiKey: "",
+  // Official WhatsApp Business Platform (Cloud API). Invitations and alerts must be
+  // approved templates; empty template name = send plain text (only works within 24h
+  // after the member last wrote to the minyan number).
+  cloudPhoneNumberId: "",
+  cloudToken: "",
+  cloudInviteTemplate: "minyan_convite",
+  cloudReminderTemplate: "minyan_alerta",
+  cloudCompleteTemplate: "",
+  cloudWelcomeTemplate: "",
   // Message texts: empty = the default for the chosen language (lib/templates.js).
   inviteTemplate: "",
   reminderTemplate: "",
@@ -124,9 +133,30 @@ function fillTemplate(tpl, vars) {
     .trim();
 }
 
-/** Text inserted for {replyHint}: only when replies can be read (Evolution). */
+/** Evolution and the official API receive members' replies; CallMeBot can't. */
+const canReadReplies = (s) => s.whatsappProvider === "evolution" || s.whatsappProvider === "cloud";
+
+/** Text inserted for {replyHint}: only when replies can be read. */
 function replyHint(s) {
-  return s.whatsappProvider === "evolution" ? REPLY_HINT[s.language] || REPLY_HINT.en : "";
+  return canReadReplies(s) ? REPLY_HINT[s.language] || REPLY_HINT.en : "";
+}
+
+/**
+ * Values for {{1}}, {{2}} … of each WhatsApp Business template, in order.
+ * The templates created in WhatsApp Manager must use exactly these (see README).
+ */
+const TEMPLATE_PARAMS = {
+  invite: ["name", "date", "time", "shul"],
+  reminder: ["name", "missing", "date", "time", "shul"],
+  complete: ["name", "date", "time", "shul"],
+  welcome: ["name", "shul"],
+};
+const templateParams = (kind, vars) => (TEMPLATE_PARAMS[kind] || []).map((k) => vars[k]);
+
+/** Quick-reply button payloads look like "yes:2026-12-12". */
+function parsePayload(payload) {
+  const m = /^(yes|no)(?::(\d{4}-\d{2}-\d{2}))?$/.exec(String(payload || ""));
+  return m ? { answer: m[1], date: m[2] || null } : null;
 }
 
 /**
@@ -136,7 +166,7 @@ function replyHint(s) {
 function answerText(s, yesLink, noLink) {
   const a = ANSWER[s.language] || ANSWER.en;
   const links = fillTemplate(a.links, { yesLink, noLink });
-  if (s.whatsappProvider !== "evolution") return links;
+  if (!canReadReplies(s)) return links;
   return s.includeLinks ? `${a.reply}\n\n${links}` : a.reply;
 }
 
@@ -247,6 +277,10 @@ module.exports = {
   isPast,
   fillTemplate,
   replyHint,
+  canReadReplies,
+  TEMPLATE_PARAMS,
+  templateParams,
+  parsePayload,
   answerText,
   apiText,
   TEMPLATES,

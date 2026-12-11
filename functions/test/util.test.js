@@ -155,3 +155,22 @@ test("{answer}: reply-only for Evolution, links for CallMeBot or when switched o
   assert.doesNotMatch(msg, /http|Y\n/);
   assert.match(msg, /📍 \*Beit Chabad\*\n\nResponda \*SIM\* ou \*NÃO\* a esta mensagem\.$/);
 });
+
+test("button payloads and official-API webhook parsing", () => {
+  assert.deepStrictEqual(U.parsePayload("yes:2026-12-12"), { answer: "yes", date: "2026-12-12" });
+  assert.deepStrictEqual(U.parsePayload("no"), { answer: "no", date: null });
+  assert.strictEqual(U.parsePayload("hello"), null);
+  const cloud = require("../lib/cloud");
+  const msgs = cloud.parseWebhook({ entry: [{ changes: [{ value: {
+    statuses: [{ id: "s" }],
+    messages: [
+      { from: "554188887777", id: "a", timestamp: "100", type: "button", button: { payload: "yes:2026-12-12", text: "Sim, eu vou" } },
+      { from: "5541977776666", id: "b", timestamp: "101", type: "text", text: { body: "não" } },
+    ],
+  } }] }] });
+  assert.deepStrictEqual(msgs.map((m) => [m.digits, m.text, m.payload]), [
+    ["554188887777", "Sim, eu vou", "yes:2026-12-12"],
+    ["5541977776666", "não", ""],
+  ]);
+  assert.deepStrictEqual(U.templateParams("reminder", { name: "M", missing: 1, date: "d", time: "t", shul: "S" }), ["M", 1, "d", "t", "S"]);
+});

@@ -326,8 +326,13 @@ td .row { flex-wrap: nowrap; }
 }
 
 /* WhatsApp provider */
-body.evo .cmb-only { display: none !important; }
-body:not(.evo) .evo-only { display: none !important; }
+body:not(.p-evolution) .evo-only,
+body:not(.p-callmebot) .cmb-only,
+body:not(.p-cloud) .cloud-only,
+body.p-callmebot .reply-only { display: none !important; }
+.tpl-guide summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.tpl-guide ol { margin: 10px 0 0 18px; font-size: 13.5px; display: grid; gap: 10px; }
+.tpl-guide pre { white-space: pre-wrap; background: var(--surface-2, rgba(127,127,127,.08)); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 6px; font-family: inherit; }
 .wa-status { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .qr-box { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .qr-box img { width: 220px; height: 220px; background: #fff; padding: 8px; border-radius: 12px; border: 1px solid var(--border); }
@@ -350,3 +355,5 @@ dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; mar
 
 .fade-in { animation: fade .25s ease-out; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
+.row.nowrap { flex-wrap: nowrap; }
+.row.nowrap input { flex: 1; min-width: 0; }

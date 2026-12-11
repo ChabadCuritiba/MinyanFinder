@@ -61,6 +61,22 @@ evolution/         docker-compose + .env for your own Evolution API server
    You can add more admins later from **Settings → Admins** in the dashboard.
 6. Open `https://<your-project-id>.web.app`, sign in with Google and go to **Settings**. Set the minyan name, time, days and the time invitations go out.
 
+### Connecting the official WhatsApp Business API (Meta)
+
+Messages come from a verified business number, and members tap **Sim / Não** buttons.
+
+1. In Meta for Developers, open your app → **WhatsApp → API Setup**. Copy the **Phone number ID**.
+2. Create a **permanent token**: Business Settings → Users → **System users** → Add (Admin) → *Generate new token* for your app with `whatsapp_business_messaging` and `whatsapp_business_management`. (The token on API Setup expires after 24 hours.)
+3. Dashboard → **Settings → WhatsApp**: choose *WhatsApp Business API*, paste the ID and token, click **Save & check**.
+4. Copy the **Callback URL** and **Verify token** shown there into Meta → WhatsApp → **Configuration → Webhook** → *Verify and save*, then subscribe to **messages**.
+5. Create the templates listed under *How to create the templates* in Settings (WhatsApp Manager → Message templates), category **Utility**, in the language you chose. The `{{n}}` order is fixed:
+   - `minyan_convite`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul + quick-reply buttons *Sim, eu vou* / *Não posso*
+   - `minyan_alerta`: {{1}} name, {{2}} missing, {{3}} date, {{4}} time, {{5}} shul + the same buttons
+   - optional `minyan_completo`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul
+   - optional `minyan_boas_vindas`: {{1}} name, {{2}} shul
+
+Meta charges per template message (Utility, Brazil: roughly US$0.01 each, check Meta's current price list). Replies to members within 24 hours are free.
+
 ### Connecting WhatsApp with Evolution API
 
 Evolution links a WhatsApp number the same way WhatsApp Web does (by scanning a QR code) and sends messages from it.
