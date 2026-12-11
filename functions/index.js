@@ -287,6 +287,7 @@ async function syncTemplates(s) {
     else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
   }
   await ref.set({ lang: c.lang, status, error: null, checkedAt: Timestamp.now() });
+  logger.info(`templates: ${Object.entries(status).map(([k, v]) => `${TEMPLATE_NAMES[k]}=${v}`).join(", ")}`);
 }
 
 /** False while Meta hasn't approved the template for this kind of message yet. */
