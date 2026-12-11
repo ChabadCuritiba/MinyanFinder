@@ -172,7 +172,7 @@ test("button payloads and official-API webhook parsing", () => {
     ["554188887777", "Sim, eu vou", "yes:2026-12-12"],
     ["5541977776666", "não", ""],
   ]);
-  assert.deepStrictEqual(U.templateParams("reminder", { name: "M", missing: 1, date: "d", time: "t", shul: "S" }), ["M", 1, "d", "t", "S"]);
+  assert.deepStrictEqual(U.templateParams("reminder", { name: "M", missing: 1, date: "d", time: "t", shul: "S" }), ["M", "d", "t", 1, "S"]);
 });
 
 test("Shabbat minyanim: Friday night and Shabbat morning", () => {

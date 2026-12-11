@@ -50,7 +50,7 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 const TEMPLATE_NAMES = {
   invite: "minyan_presenca",
   shabbat: "minyan_shabat_convite", // Friday: Shabbat Shalom + night / day / both / none
-  reminder: "minyan_aviso",
+  reminder: "minyan_lembrete",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
 };

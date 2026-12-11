@@ -95,13 +95,13 @@ export const META_TEMPLATES = [
   },
   {
     key: "reminder",
-    name: "minyan_aviso", // minyan_alerta was classed Marketing by Meta
+    name: "minyan_lembrete", // minyan_alerta / minyan_aviso were classed Marketing by Meta
     buttons: "yesno",
     body: {
-      pt: "Olá {{1}}, ainda falta(m) *{{2}}* pessoa(s) para o minyan de {{3}}, às {{4}}.\n📍 {{5}}\n\nVocê pode vir? Responda tocando em um botão abaixo.",
-      en: "Hello {{1}}, the minyan on {{3}} at {{4}} still needs *{{2}}* more.\n📍 {{5}}\n\nCan you come? Reply by tapping a button below.",
+      pt: "Olá {{1}}, lembrete: sua confirmação de presença para o minyan de {{2}}, às {{3}}, ainda está pendente. Faltam {{4}} confirmação(ões).\n📍 {{5}}\n\nPor favor, responda tocando em um botão abaixo.",
+      en: "Hello {{1}}, reminder: your RSVP for the minyan on {{2}} at {{3}} is still pending. {{4}} more confirmation(s) needed.\n📍 {{5}}\n\nPlease reply by tapping a button below.",
     },
-    example: { pt: ["Moshe", "1", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "1", "Sunday, 13 December", "07:30", "Beit Chabad"] },
+    example: { pt: ["Moshe", "domingo, 13 de dezembro", "07:30", "1", "Beit Chabad"], en: ["Moshe", "Sunday, 13 December", "07:30", "1", "Beit Chabad"] },
   },
   {
     key: "complete",

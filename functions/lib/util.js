@@ -177,7 +177,7 @@ function replyHint(s) {
  */
 const TEMPLATE_PARAMS = {
   invite: ["name", "date", "time", "shul"],
-  reminder: ["name", "missing", "date", "time", "shul"],
+  reminder: ["name", "date", "time", "missing", "shul"],
   complete: ["name", "date", "time", "shul"],
   welcome: ["name", "shul"],
   shabbat: ["name", "nightTime", "dayTime", "shul"],
