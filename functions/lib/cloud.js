@@ -181,9 +181,11 @@ async function findWaba(c, preferredId) {
   }
   for (const id of ids) if (await hasNumber(id)) return { id };
   const has = granted.includes("whatsapp_business_management");
+  // Meta doesn't always describe a token to itself (e.g. some system-user tokens): don't blame the token then.
+  const unknown = !granted.length;
   return {
     needId: true,
-    error: has
+    error: has || unknown
       ? "Couldn't find your WhatsApp Business Account automatically. Paste its ID below (Meta → WhatsApp → API Setup)."
       : `This token doesn't have the whatsapp_business_management permission (it has: ${granted.join(", ") || "none"}). Paste the WhatsApp Business Account ID below, or create the templates by hand.`,
   };
