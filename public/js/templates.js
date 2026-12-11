@@ -75,11 +75,11 @@ export const META_BUTTONS = {
 export const META_TEMPLATES = [
   {
     key: "invite",
-    name: "minyan_convite",
+    name: "minyan_presenca", // minyan_convite was classed Marketing by Meta
     buttons: "yesno",
     body: {
-      pt: "Shalom {{1}}! 👋\n\nVocê vem ao minyan amanhã, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
-      en: "Shalom {{1}}! 👋\n\nAre you coming to the minyan tomorrow, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
+      pt: "Olá {{1}}, confirmação de presença no minyan de amanhã, {{2}}, às *{{3}}*.\n📍 *{{4}}*\n\nVocê vem? Responda tocando em um botão abaixo.",
+      en: "Hello {{1}}, please confirm your attendance at tomorrow's minyan, {{2}} at *{{3}}*.\n📍 *{{4}}*\n\nAre you coming? Reply by tapping a button below.",
     },
     example: { pt: ["Moshe", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "Sunday, 13 December", "07:30", "Beit Chabad"] },
   },

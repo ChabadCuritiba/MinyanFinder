@@ -48,7 +48,7 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 
 // Names of the approved templates in WhatsApp Manager (keep in sync with public/js/app.js).
 const TEMPLATE_NAMES = {
-  invite: "minyan_convite",
+  invite: "minyan_presenca",
   shabbat: "minyan_shabat_convite", // Friday: Shabbat Shalom + night / day / both / none
   reminder: "minyan_alerta",
   complete: "minyan_completo",
@@ -272,7 +272,9 @@ async function syncTemplates(s) {
   for (const def of META_TEMPLATES) {
     const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
     if (have) {
-      status[def.key] = have.status;
+      // Meta sometimes re-classes a template as Marketing; those are never used.
+      status[def.key] = have.category && have.category !== "UTILITY" ? `CATEGORY_${have.category}` : have.status;
+      if (have.category && have.category !== "UTILITY") logger.warn(`templates: ${def.name} was classed ${have.category} by Meta; not used`);
       continue;
     }
     const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
