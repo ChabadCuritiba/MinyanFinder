@@ -150,21 +150,42 @@ function parseWebhook(body) {
  * The WhatsApp Business Account (WABA) that owns our phone number. Templates live there.
  * Found from the token's own permissions (debug_token), so nothing extra has to be configured.
  */
-async function findWaba(c) {
+async function findWaba(c, preferredId) {
+  const hasNumber = async (id) => {
+    const p = await call(c, "GET", `/${id}/phone_numbers?fields=id`);
+    return p.ok && (p.data.data || []).some((n) => n.id === c.phoneNumberId);
+  };
+  const manual = String(preferredId || "").replace(/\D/g, "");
+  if (manual) {
+    if (await hasNumber(manual)) return { id: manual };
+    return { error: `The WhatsApp Business Account ID ${manual} doesn't have the configured phone number (or the token can't see it).` };
+  }
+
+  // 1. The token's own permissions list the accounts it may manage.
   const r = await call(c, "GET", `/debug_token?input_token=${encodeURIComponent(c.token)}`);
   if (!r.ok) return { error: errorText(r) };
-  const scopes = (r.data.data && r.data.data.granular_scopes) || [];
-  const ids = [...new Set(scopes
+  const d = r.data.data || {};
+  const granted = [...new Set([...(d.scopes || []), ...(d.granular_scopes || []).map((x) => x.scope)])];
+  const ids = new Set((d.granular_scopes || [])
     .filter((x) => x.scope === "whatsapp_business_management" || x.scope === "whatsapp_business_messaging")
-    .flatMap((x) => x.target_ids || []))];
-  for (const id of ids) {
-    const p = await call(c, "GET", `/${id}/phone_numbers?fields=id`);
-    if (p.ok && (p.data.data || []).some((n) => n.id === c.phoneNumberId)) return { id };
+    .flatMap((x) => x.target_ids || []));
+  // 2. Accounts of the businesses the token belongs to.
+  if (!ids.size) {
+    const b = await call(c, "GET", "/me/businesses?fields=id&limit=50");
+    for (const biz of (b.ok && b.data.data) || []) {
+      for (const edge of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
+        const w = await call(c, "GET", `/${biz.id}/${edge}?fields=id&limit=50`);
+        for (const a of (w.ok && w.data.data) || []) ids.add(a.id);
+      }
+    }
   }
+  for (const id of ids) if (await hasNumber(id)) return { id };
+  const has = granted.includes("whatsapp_business_management");
   return {
-    error: ids.length
-      ? "None of the WhatsApp accounts this token can manage has the configured phone number."
-      : "The token doesn't have the whatsapp_business_management permission, so templates can't be managed from here.",
+    needId: true,
+    error: has
+      ? "Couldn't find your WhatsApp Business Account automatically. Paste its ID below (Meta → WhatsApp → API Setup)."
+      : `This token doesn't have the whatsapp_business_management permission (it has: ${granted.join(", ") || "none"}). Paste the WhatsApp Business Account ID below, or create the templates by hand.`,
   };
 }
 

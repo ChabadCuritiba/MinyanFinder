@@ -395,8 +395,8 @@ exports.whatsappTemplates = onCall({ secrets, timeoutSeconds: 120 }, async (req)
   const c = wa(s);
   if (!cloud.isConfigured(c)) return { error: "WhatsApp isn't set up yet." };
   const langKey = s.language === "pt" ? "pt" : "en";
-  const waba = await cloud.findWaba(c);
-  if (waba.error) return { error: waba.error };
+  const waba = await cloud.findWaba(c, s.wabaId);
+  if (waba.error) return { error: waba.error, needId: !!waba.needId };
   const list = await cloud.listTemplates(c, waba.id);
   if (list.error) return { error: list.error };
   const out = [];

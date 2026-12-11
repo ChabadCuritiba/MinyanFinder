@@ -24,6 +24,7 @@ const DEFAULTS = {
   minyanName: "Minyan",
   language: "en",
   minyanTime: "07:00",
+  wabaId: "",
   shabbatNightTime: "19:30",
   shabbatDayTime: "10:00",
   required: 10,
@@ -779,7 +780,13 @@ function renderCloudGuide() {
     toast(made ? `${made} template${made === 1 ? "" : "s"} sent to Meta for approval${failed ? `, ${failed} failed` : ""}` : failed ? `${failed} failed` : "All templates already exist", failed > 0);
   });
   $("#tplCheckBtn").onclick = (e) => withBusy(e.currentTarget, loadTemplates);
+  $("#wabaField").hidden = !(state.settings.wabaId || (tplState && tplState.needId));
 }
+$("#wabaSaveBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
+  await saveSettings();
+  await loadTemplates();
+  if (tplState && !tplState.error) toast("Found your WhatsApp account");
+});
 async function loadTemplates() {
   try {
     tplState = await call("whatsappTemplates", {});

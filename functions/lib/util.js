@@ -39,6 +39,7 @@ const DEFAULT_SETTINGS = {
   appUrl: "",
   // Messages go through the official WhatsApp Business API (members' replies are read).
   whatsappProvider: "cloud",
+  wabaId: "", // WhatsApp Business Account ID; only needed if it can't be found automatically
   // Message texts: empty = the default for the chosen language (lib/templates.js).
   inviteTemplate: "",
   reminderTemplate: "",

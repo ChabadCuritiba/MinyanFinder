@@ -189,6 +189,9 @@
               <details class="tpl-guide" open>
                 <summary>Message templates</summary>
                 <div id="cloudGuide"></div>
+                <div class="field" id="wabaField" hidden><label>WhatsApp Business Account ID</label>
+                  <div class="row nowrap"><input type="text" inputmode="numeric" data-s="wabaId" placeholder="e.g. 123456789012345"><button type="button" class="btn" id="wabaSaveBtn">Save &amp; check</button></div>
+                  <span class="hint">Only if the templates can't be found automatically. In Meta: developers.facebook.com → your app → WhatsApp → API Setup, under the phone number.</span></div>
               </details>
               <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
               <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
