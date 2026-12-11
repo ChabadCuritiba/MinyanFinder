@@ -125,28 +125,17 @@
             <ul class="list" id="pendingList"></ul>
           </div>
 
-          <div class="callout reply-only">
+          <div class="callout">
             <div>
               <strong>Members don't need to set anything up.</strong>
-              <p class="small" style="margin-top:4px">Add their name and WhatsApp number. Ask them to save the minyan's WhatsApp number in their contacts, so the messages don't look like spam. They can answer by replying <strong>YES</strong> or <strong>NO</strong>.</p>
-            </div>
-          </div>
-
-          <div class="callout cmb-only">
-            <div>
-              <strong>How members get their WhatsApp API key (one time)</strong>
-              <ol class="small">
-                <li>Save the CallMeBot number (currently <strong>+34 644 66 32 62</strong>, check callmebot.com if it doesn't answer) in their contacts.</li>
-                <li>Send it: <code>I allow callmebot to send me messages</code></li>
-                <li>They get a reply with an API key. Add it here, or let them sign up themselves with the sign-up link.</li>
-              </ol>
+              <p class="small" style="margin-top:4px">Add their name and WhatsApp number. Ask them to save the minyan's WhatsApp number in their contacts, so the messages don't look like spam. They answer by tapping <strong>Sim</strong> or <strong>Não</strong> (or typing it).</p>
             </div>
           </div>
 
           <div class="card">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Name</th><th>WhatsApp</th><th class="cmb-only">API key</th><th>Active</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>WhatsApp</th><th>Active</th><th></th></tr></thead>
                 <tbody id="membersBody"></tbody>
               </table>
             </div>
@@ -180,65 +169,23 @@
 
         <form class="card" id="settingsForm">
           <div class="settings-section">
-            <div><h2>WhatsApp</h2><p>How the messages are sent.</p></div>
+            <div><h2>WhatsApp</h2><p>Sent with the official WhatsApp Business API. Members tap Sim / Não.</p></div>
             <div class="stack">
-              <div class="field"><label>Send messages with</label>
-                <select data-s="whatsappProvider" id="providerSelect">
-                  <option value="cloud">WhatsApp Business API (official, by Meta): tap buttons Sim / Não</option>
-                  <option value="evolution">Evolution API: your own WhatsApp number, people can reply YES / NO</option>
-                  <option value="callmebot">CallMeBot: each member activates it themselves</option>
-                </select>
-              </div>
-              <div class="evo-only stack">
-                <div class="grid-2">
-                  <div class="field"><label>Server address</label><input type="url" data-s="evolutionUrl" placeholder="https://evolution.example.com"></div>
-                  <div class="field"><label>Instance name</label><input type="text" data-s="evolutionInstance" placeholder="minyan"><span class="hint">Any name, e.g. minyan.</span></div>
-                </div>
-                <div class="field"><label>API key</label><input type="password" data-s="evolutionApiKey" autocomplete="new-password"><span class="hint">The AUTHENTICATION_API_KEY of your Evolution server.</span></div>
-                <div class="wa-status">
-                  <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
-                  <div class="row">
-                    <button type="button" class="btn" id="waCheckBtn">Check status</button>
-                    <button type="button" class="btn primary" id="waConnectBtn">Save &amp; connect</button>
-                  </div>
-                  <div class="qr-box" id="waQr" hidden>
-                    <img alt="WhatsApp QR code">
-                    <p class="small muted">On the minyan phone open WhatsApp → <strong>Settings → Linked devices → Link a device</strong> and scan this code. It refreshes automatically.</p>
-                  </div>
+              <div class="wa-status">
+                <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
+                <div class="row"><button type="button" class="btn" id="waCheckBtn">Check connection</button></div>
+                <div class="stack" id="cloudHook" hidden>
+                  <p class="small muted">For replies: in Meta → WhatsApp → <strong>Configuration → Webhook</strong> → Edit, paste these two values, click <strong>Verify and save</strong>, then subscribe to <strong>messages</strong>. Only needed once.</p>
+                  <div class="field"><label>Callback URL</label><div class="row nowrap"><input type="text" id="cloudHookUrl" readonly><button type="button" class="btn" data-copyfield="#cloudHookUrl">Copy</button></div></div>
+                  <div class="field"><label>Verify token</label><div class="row nowrap"><input type="text" id="cloudHookToken" readonly><button type="button" class="btn" data-copyfield="#cloudHookToken">Copy</button></div></div>
                 </div>
               </div>
-              <div class="cloud-only stack">
-                <div class="grid-2">
-                  <div class="field"><label>Phone number ID</label><input type="text" inputmode="numeric" data-s="cloudPhoneNumberId" placeholder="123456789012345"><span class="hint">Meta → WhatsApp → API Setup. Not the phone number itself.</span></div>
-                  <div class="field"><label>Access token</label><input type="password" data-s="cloudToken" autocomplete="new-password" placeholder="EAA…"><span class="hint">Use a permanent (System User) token. The one on API Setup expires after 24 hours.</span></div>
-                </div>
-                <div class="wa-status">
-                  <div class="row"><span class="badge" id="cloudBadge">Not checked</span><span class="small muted" id="cloudText"></span></div>
-                  <div class="row"><button type="button" class="btn primary" id="cloudCheckBtn">Save &amp; check</button></div>
-                  <div class="stack" id="cloudHook" hidden>
-                    <p class="small muted">For replies: in Meta → WhatsApp → <strong>Configuration → Webhook</strong> → Edit, paste these two values, click <strong>Verify and save</strong>, then subscribe to <strong>messages</strong>.</p>
-                    <div class="field"><label>Callback URL</label><div class="row nowrap"><input type="text" id="cloudHookUrl" readonly><button type="button" class="btn" data-copyfield="#cloudHookUrl">Copy</button></div></div>
-                    <div class="field"><label>Verify token</label><div class="row nowrap"><input type="text" id="cloudHookToken" readonly><button type="button" class="btn" data-copyfield="#cloudHookToken">Copy</button></div></div>
-                  </div>
-                </div>
-                <div class="grid-2">
-                  <div class="field"><label>Invitation template</label><input type="text" data-s="cloudInviteTemplate" placeholder="minyan_convite"></div>
-                  <div class="field"><label>Alert template</label><input type="text" data-s="cloudReminderTemplate" placeholder="minyan_alerta"></div>
-                </div>
-                <div class="grid-2">
-                  <div class="field"><label>"Minyan complete" template <span class="muted">(optional)</span></label><input type="text" data-s="cloudCompleteTemplate" placeholder="minyan_completo"></div>
-                  <div class="field"><label>Welcome template <span class="muted">(optional)</span></label><input type="text" data-s="cloudWelcomeTemplate" placeholder="minyan_boas_vindas"></div>
-                </div>
-                <p class="small muted">WhatsApp only lets a business start a chat with a template that Meta approved. Without the optional ones, those messages only reach people who wrote to the minyan number in the last 24 hours.</p>
-                <details class="tpl-guide">
-                  <summary>How to create the templates</summary>
-                  <div id="cloudGuide"></div>
-                </details>
-              </div>
-              <div class="reply-only stack">
-                <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
-                <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
-              </div>
+              <details class="tpl-guide">
+                <summary>Message templates (create once in Meta)</summary>
+                <div id="cloudGuide"></div>
+              </details>
+              <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
+              <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
             </div>
           </div>
 
@@ -274,15 +221,7 @@
                 <div class="field"><label>Send at</label><input type="time" data-s="inviteTime"><span class="hint">The evening before the minyan.</span></div>
                 <div class="field"><label>On Fridays send at</label><input type="time" data-s="fridayInviteTime"><span class="hint">Before Shabbat (when the Shabbat guard is on).</span></div>
               </div>
-              <div class="field">
-                <label>Invitation message</label>
-                <textarea data-s="inviteTemplate" rows="10"></textarea>
-                <div class="placeholders" data-for="inviteTemplate"></div>
-              </div>
-              <div class="reply-only">
-                <label class="switch"><input type="checkbox" data-s="includeLinks"><span class="track"></span>Also add ✅ / ❌ links</label>
-                <span class="hint">Off: members just reply SIM or NÃO (YES / NO). On: the message also has links they can tap. {answer} is where this goes.</span>
-              </div>
+              <span class="hint">The text is the <strong>minyan_convite</strong> template in Meta (see WhatsApp → Message templates).</span>
             </div>
           </div>
 
@@ -295,17 +234,7 @@
                 <div></div>
               </div>
               <label class="switch"><input type="checkbox" data-s="reminderIncludeNo"><span class="track"></span>Also send it to people who said “no”</label>
-              <div class="field">
-                <label>Alert message</label>
-                <textarea data-s="reminderTemplate" rows="5"></textarea>
-                <div class="placeholders" data-for="reminderTemplate"></div>
-              </div>
               <label class="switch"><input type="checkbox" data-s="notifyWhenComplete"><span class="track"></span>Tell everyone who's coming when the minyan is complete</label>
-              <div class="field">
-                <label>“Minyan complete” message</label>
-                <textarea data-s="completeTemplate" rows="3"></textarea>
-                <div class="placeholders" data-for="completeTemplate"></div>
-              </div>
             </div>
           </div>
 
@@ -326,11 +255,6 @@
             <div class="stack">
               <label class="switch"><input type="checkbox" data-s="joinEnabled"><span class="track"></span>Allow sign-ups</label>
               <label class="switch"><input type="checkbox" data-s="joinRequiresApproval"><span class="track"></span>New sign-ups need admin approval</label>
-              <div class="field">
-                <label>Welcome / test message</label>
-                <textarea data-s="welcomeTemplate" rows="3"></textarea>
-                <div class="placeholders" data-for="welcomeTemplate"></div>
-              </div>
             </div>
           </div>
 
@@ -368,7 +292,6 @@
       <h2 id="memberDialogTitle">Add member</h2>
       <div class="field"><label>Name</label><input type="text" id="mName" required maxlength="60"></div>
       <div class="field"><label>WhatsApp number</label><input type="tel" id="mPhone" placeholder="+55 41 99999-9999" required><span class="hint">With country code.</span></div>
-      <div class="field cmb-only"><label>CallMeBot API key</label><input type="text" id="mKey" placeholder="123456"></div>
       <label class="switch"><input type="checkbox" id="mActive" checked><span class="track"></span>Active (receives messages)</label>
       <div class="dialog-actions">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>

@@ -34,22 +34,8 @@ const DEFAULT_SETTINGS = {
   joinRequiresApproval: true,
   // Public URL of the site. Empty = https://<project-id>.web.app
   appUrl: "",
-  // How WhatsApp messages are sent: "evolution" (your own number, replies work) or "callmebot".
-  whatsappProvider: "evolution",
-  // Evolution: also put ✅/❌ links in the invitation (besides "reply YES/NO").
-  includeLinks: false,
-  evolutionUrl: "",
-  evolutionInstance: "minyan",
-  evolutionApiKey: "",
-  // Official WhatsApp Business Platform (Cloud API). Invitations and alerts must be
-  // approved templates; empty template name = send plain text (only works within 24h
-  // after the member last wrote to the minyan number).
-  cloudPhoneNumberId: "",
-  cloudToken: "",
-  cloudInviteTemplate: "minyan_convite",
-  cloudReminderTemplate: "minyan_alerta",
-  cloudCompleteTemplate: "",
-  cloudWelcomeTemplate: "",
+  // Messages go through the official WhatsApp Business API (members' replies are read).
+  whatsappProvider: "cloud",
   // Message texts: empty = the default for the chosen language (lib/templates.js).
   inviteTemplate: "",
   reminderTemplate: "",

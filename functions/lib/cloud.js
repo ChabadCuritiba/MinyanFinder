@@ -10,10 +10,11 @@
 // Overridable for tests.
 const GRAPH = process.env.WHATSAPP_GRAPH_URL || "https://graph.facebook.com/v23.0";
 
-function config(s) {
+/** `creds`: { phoneNumberId, token } (set once at deploy time, see functions/index.js). */
+function config(s, creds) {
   return {
-    phoneNumberId: String(s.cloudPhoneNumberId || "").replace(/\D/g, ""),
-    token: String(s.cloudToken || "").trim(),
+    phoneNumberId: String(creds.phoneNumberId || "").replace(/\D/g, ""),
+    token: String(creds.token || "").replace(/\s+/g, ""),
     lang: s.language === "pt" ? "pt_BR" : "en",
   };
 }
@@ -37,7 +38,7 @@ function errorText(r) {
   const details = (e.error_data && e.error_data.details) || "";
   switch (e.code) {
     case 190:
-      return "The access token is invalid or expired. Create a permanent token and paste it in Settings.";
+      return "The access token is invalid or expired. Run firebase functions:secrets:set WHATSAPP_TOKEN with a permanent token, then firebase deploy.";
     case 131047:
       return "More than 24 hours since this person last wrote to the minyan number. WhatsApp only allows approved templates now.";
     case 132001:
@@ -56,7 +57,7 @@ function errorText(r) {
 const digits = (phone) => String(phone || "").replace(/\D/g, "");
 
 async function send(c, phone, payload) {
-  if (!isConfigured(c)) return { ok: false, error: "WhatsApp Business API is not set up in Settings." };
+  if (!isConfigured(c)) return { ok: false, error: "WhatsApp token / phone number ID missing. Run firebase deploy and enter them." };
   const to = digits(phone);
   if (!to) return { ok: false, error: "Missing phone number" };
   try {
@@ -66,7 +67,8 @@ async function send(c, phone, payload) {
       to,
       ...payload,
     });
-    return r.ok ? { ok: true } : { ok: false, error: errorText(r) };
+    if (r.ok) return { ok: true };
+    return { ok: false, error: errorText(r), code: (r.data && r.data.error && r.data.error.code) || null };
   } catch (err) {
     return { ok: false, error: String(err.message || err).slice(0, 240) };
   }

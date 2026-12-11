@@ -20,18 +20,6 @@
         <h1 style="text-align:center" data-i18n="title">Join the WhatsApp list</h1>
         <p class="muted" style="text-align:center" data-i18n="sub">Get a WhatsApp the evening before asking if you're coming.</p>
 
-        <div class="callout" id="keyHelp" style="margin-bottom:20px" hidden>
-          <div data-i18n="keyHelp">
-            <strong>First, activate WhatsApp messages (one time):</strong>
-            <ol>
-              <li>Save <strong>+34 644 66 32 62</strong> in your contacts.</li>
-              <li>Send it this WhatsApp message:<br><code>I allow callmebot to send me messages</code></li>
-              <li>You'll get a reply with your <strong>API key</strong>. Paste it below.</li>
-            </ol>
-            <p class="small muted" style="margin-top:6px">If that number doesn't answer, check the current one at callmebot.com.</p>
-          </div>
-        </div>
-
         <form id="joinForm" class="stack" novalidate>
           <div class="field">
             <label for="name" data-i18n="name">Your name</label>
@@ -41,10 +29,6 @@
             <label for="phone" data-i18n="phone">WhatsApp number</label>
             <input id="phone" type="tel" autocomplete="tel" placeholder="+55 41 99999-9999" required>
             <span class="hint" data-i18n="phoneHint">With area code.</span>
-          </div>
-          <div class="field" id="keyField" hidden>
-            <label for="apikey">CallMeBot API key</label>
-            <input id="apikey" type="text" inputmode="numeric" autocomplete="off" placeholder="123456" required>
           </div>
           <input type="text" name="website" id="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
           <button class="btn primary lg block" type="submit" id="submitBtn">Join the list</button>

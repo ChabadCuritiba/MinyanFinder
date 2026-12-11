@@ -4,12 +4,23 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { setGlobalOptions, logger } = require("firebase-functions/v2");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
+const { defineSecret, defineString } = require("firebase-functions/params");
 const crypto = require("crypto");
 
 const U = require("./lib/util");
-const { sendWhatsApp, sleep } = require("./lib/callmebot");
-const evolution = require("./lib/evolution");
 const cloud = require("./lib/cloud");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// WhatsApp Business API credentials. `firebase deploy` asks for them the first time:
+// the token is stored in Google Secret Manager, the phone number ID in functions/.env.<project>.
+// To change the token later: firebase functions:secrets:set WHATSAPP_TOKEN, then deploy again.
+const WHATSAPP_TOKEN = defineSecret("WHATSAPP_TOKEN");
+const WHATSAPP_PHONE_NUMBER_ID = defineString("WHATSAPP_PHONE_NUMBER_ID", {
+  description: "Meta → WhatsApp → API Setup → Phone number ID of your business number (not the phone number)",
+});
+const secrets = [WHATSAPP_TOKEN];
+const wa = (s) => cloud.config(s, { token: WHATSAPP_TOKEN.value(), phoneNumberId: WHATSAPP_PHONE_NUMBER_ID.value() });
 
 // São Paulo region: closest to Curitiba. Must match REGION in public/js/app.js and firebase.json.
 const REGION = "southamerica-east1";
@@ -34,30 +45,32 @@ function baseUrl(s) {
 
 const newToken = () => crypto.randomBytes(12).toString("base64url");
 
-const TEMPLATE_SETTING = {
-  invite: "cloudInviteTemplate",
-  reminder: "cloudReminderTemplate",
-  complete: "cloudCompleteTemplate",
-  welcome: "cloudWelcomeTemplate",
+// Names of the approved templates in WhatsApp Manager (keep in sync with public/js/app.js).
+const TEMPLATE_NAMES = {
+  invite: "minyan_convite",
+  reminder: "minyan_alerta",
+  complete: "minyan_completo",
+  welcome: "minyan_boas_vindas",
 };
 
 /**
- * Send one WhatsApp message with whichever provider is selected in Settings.
- * `kind` + `vars` let the official API send the matching approved template instead of `text`.
+ * Send one WhatsApp message. Messages that start a conversation (`kind`) use the approved
+ * template; the optional ones (complete, welcome) fall back to `text` if that template
+ * doesn't exist, which works when the member wrote to us in the last 24 hours.
  */
-function sendMessage(member, text, s, kind = null, vars = {}) {
-  if (s.whatsappProvider === "evolution") return evolution.sendText(evolution.config(s), member.phone, text);
-  if (s.whatsappProvider === "cloud") {
-    const c = cloud.config(s);
-    const tpl = kind && String(s[TEMPLATE_SETTING[kind]] || "").trim();
-    if (!tpl) return cloud.sendText(c, member.phone, text);
-    const buttons = kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
-    return cloud.sendTemplate(c, member.phone, tpl, U.templateParams(kind, { ...vars, date: vars.dateLabel }), buttons);
+async function sendMessage(member, text, s, kind = null, vars = {}) {
+  const c = wa(s);
+  if (!kind) return cloud.sendText(c, member.phone, text);
+  const buttons = kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
+  const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind],
+    U.templateParams(kind, { ...vars, date: vars.dateLabel }), buttons);
+  if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
+    return cloud.sendText(c, member.phone, text);
   }
-  return sendWhatsApp(member.phone, member.apikey, text);
+  return r;
 }
 
-/** Secret that Evolution must include when calling our webhook. Created once. */
+/** Secret that Meta must include when calling our webhook (?key=…, also the verify token). Created once. */
 async function webhookSecret() {
   const ref = db.doc("settings/main");
   return db.runTransaction(async (tx) => {
@@ -155,9 +168,7 @@ async function sendBatch(type, date, members, template, s) {
       ok: r.ok,
       error: r.error || null,
     });
-    // Space messages out: gentle with CallMeBot, and looks less like spam to WhatsApp.
-    await sleep(s.whatsappProvider === "evolution" ? 1500 + Math.random() * 2000 :
-      s.whatsappProvider === "cloud" ? 100 : 350);
+    await sleep(100);
   }
   logger.info(`${type} for ${date}: ${sent} sent, ${failed} failed`);
   return { sent, failed };
@@ -230,7 +241,7 @@ function requireDate(date) {
 // Runs every 10 minutes: sends tomorrow's invitations once the invite time has
 // passed, and catches up on alerts that were held back (e.g. during Shabbat).
 exports.tick = onSchedule(
-  { schedule: "every 10 minutes", timeZone: "America/Sao_Paulo", retryCount: 0, timeoutSeconds: 540 },
+  { schedule: "every 10 minutes", timeZone: "America/Sao_Paulo", retryCount: 0, timeoutSeconds: 540, secrets },
   async () => {
     const s = await getSettings();
     if (s.paused) return;
@@ -259,7 +270,7 @@ exports.tick = onSchedule(
 // Every time someone answers (via link or set by an admin) recount and check alerts.
 exports.onResponseWrite = onDocumentWritten(
   // Must run in the region that matches the Firestore database (nam5 = US multi-region → us-central1).
-  { document: "events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540 },
+  { document: "events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540, secrets },
   async (e) => {
   const date = e.params.date;
   if (!U.isValidDate(date)) return;
@@ -281,13 +292,13 @@ exports.onResponseWrite = onDocumentWritten(
 
 // ───────────────────────── admin callables ─────────────────────────
 
-exports.sendInvitesNow = onCall({ timeoutSeconds: 540 }, async (req) => {
+exports.sendInvitesNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
   await requireAdmin(req);
   const date = requireDate(req.data && req.data.date);
   return sendInvites(date, await getSettings());
 });
 
-exports.sendAlertNow = onCall({ timeoutSeconds: 540 }, async (req) => {
+exports.sendAlertNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
   await requireAdmin(req);
   const date = requireDate(req.data && req.data.date);
   const s = await getSettings();
@@ -296,7 +307,7 @@ exports.sendAlertNow = onCall({ timeoutSeconds: 540 }, async (req) => {
   return result;
 });
 
-exports.sendTestMessage = onCall(async (req) => {
+exports.sendTestMessage = onCall({ secrets }, async (req) => {
   await requireAdmin(req);
   const id = req.data && req.data.memberId;
   if (!id) throw new HttpsError("invalid-argument", "memberId required");
@@ -314,37 +325,15 @@ exports.sendTestMessage = onCall(async (req) => {
   return r;
 });
 
-exports.evolutionStatus = onCall(async (req) => {
+exports.whatsappStatus = onCall({ secrets }, async (req) => {
   await requireAdmin(req);
   const s = await getSettings();
-  if (s.whatsappProvider === "cloud") {
-    const key = await webhookSecret();
-    const webhook = { url: `${baseUrl(s)}/api/whatsapp?key=${encodeURIComponent(key)}`, verifyToken: key };
-    try {
-      return { ...(await cloud.getState(cloud.config(s))), webhook, lastIncomingAt: s.cloudLastIncomingAt || null };
-    } catch (err) {
-      return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
-    }
-  }
+  const key = await webhookSecret();
+  const webhook = { url: `${baseUrl(s)}/api/whatsapp?key=${encodeURIComponent(key)}`, verifyToken: key };
   try {
-    return await evolution.getState(evolution.config(s));
+    return { ...(await cloud.getState(wa(s))), webhook, lastIncomingAt: s.cloudLastIncomingAt || null };
   } catch (err) {
-    return { state: "error", error: `Can't reach the server: ${err.message}` };
-  }
-});
-
-exports.evolutionConnect = onCall({ timeoutSeconds: 120 }, async (req) => {
-  await requireAdmin(req);
-  const s = await getSettings();
-  const c = evolution.config(s);
-  if (!evolution.isConfigured(c)) {
-    return { state: "error", error: "Fill in the server address and API key, then save." };
-  }
-  const hook = `${baseUrl(s)}/api/evolution?key=${encodeURIComponent(await webhookSecret())}`;
-  try {
-    return await evolution.connect(c, hook);
-  } catch (err) {
-    return { state: "error", error: `Can't reach the server: ${err.message}` };
+    return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
   }
 });
 
@@ -414,9 +403,8 @@ async function handleRsvp(req, res) {
 
 async function handleJoin(req, res) {
   const s = await getSettings();
-  const needsKey = s.whatsappProvider === "callmebot";
   if (req.method === "GET") {
-    return res.json({ lang: s.language, minyan: s.minyanName, joinEnabled: s.joinEnabled !== false, needsKey });
+    return res.json({ lang: s.language, minyan: s.minyanName, joinEnabled: s.joinEnabled !== false });
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (s.joinEnabled === false) return res.status(403).json({ error: U.apiText(s, "closed") });
@@ -425,14 +413,10 @@ async function handleJoin(req, res) {
   if (b.website) return res.json({ ok: true }); // honeypot
   const name = String(b.name || "").trim().replace(/\s+/g, " ");
   const phone = U.normalizePhone(b.phone);
-  const apikey = String(b.apikey || "").trim();
 
   if (name.length < 2 || name.length > 60) return res.status(400).json({ error: U.apiText(s, "name") });
   if (phone.length < 9 || phone.length > 16) {
     return res.status(400).json({ error: U.apiText(s, "phone") });
-  }
-  if (needsKey && !/^[A-Za-z0-9]{3,20}$/.test(apikey)) {
-    return res.status(400).json({ error: U.apiText(s, "apikey") });
   }
 
   const dup = await db.collection("members")
@@ -442,23 +426,11 @@ async function handleJoin(req, res) {
   const approval = s.joinRequiresApproval !== false;
   const welcomeVars = { name: firstName(name), minyan: s.minyanName, shul: s.minyanName };
   const welcome = U.fillTemplate(s.welcomeTemplate, welcomeVars);
-  if (needsKey) {
-    // CallMeBot: sending the welcome proves the number and key belong together.
-    const r = await sendWhatsApp(phone, apikey, welcome);
-    if (!r.ok) {
-      return res.status(400).json({
-        error: U.apiText(s, "sendFailed"),
-      });
-    }
-  } else if (!approval) {
-    // Evolution: only message numbers an admin approved (or when approval is off).
-    await sendMessage({ phone }, welcome, s, "welcome", welcomeVars);
-  }
+  if (!approval) await sendMessage({ phone }, welcome, s, "welcome", welcomeVars);
 
   await db.collection("members").add({
     name,
     phone,
-    apikey,
     token: newToken(),
     active: !approval,
     pending: approval,
@@ -491,7 +463,7 @@ async function openEventDate(s, now, preferred = null) {
 
 /**
  * Record a WhatsApp answer ({ digits, text, payload?, id, ts }) and reply once.
- * Shared by the Evolution and official-API webhooks.
+ * Called by the WhatsApp webhook for each incoming message.
  */
 async function processReply(s, now, msg) {
   const button = U.parsePayload(msg.payload);
@@ -542,31 +514,6 @@ async function processReply(s, now, msg) {
   if (ack) await sendMessage(member, ack, s);
 }
 
-// Evolution calls this for every incoming WhatsApp message.
-async function handleEvolution(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  const s = await getSettings();
-  if (!s.webhookSecret || req.query.key !== s.webhookSecret) return res.status(403).json({ error: "Forbidden" });
-
-  const body = req.body || {};
-  const event = String(body.event || "").toLowerCase().replace(/_/g, ".");
-  if (event !== "messages.upsert") return res.json({ ok: true, ignored: event });
-
-  const items = Array.isArray(body.data) ? body.data : [body.data];
-  const now = U.nowIn(s.timezone);
-  // The linked phone's own number: never answer it (that would answer ourselves, in a loop).
-  const self = U.phoneVariants(evolution.jidDigits(body.sender));
-  for (const d of items) {
-    const msg = evolution.parseIncoming(d);
-    if (!msg) continue;
-    if (self[0] && U.phoneVariants(msg.digits).some((v) => self.includes(v))) continue;
-    // Old messages re-delivered after the phone reconnects: don't answer them.
-    if (msg.ts && Date.now() / 1000 - msg.ts > 15 * 60) continue;
-    await processReply(s, now, msg);
-  }
-  return res.json({ ok: true });
-}
-
 // Meta calls this for incoming WhatsApp Business messages (and to verify the URL once).
 async function handleCloud(req, res) {
   const s = await getSettings();
@@ -590,13 +537,12 @@ async function handleCloud(req, res) {
   return res.json({ ok: true });
 }
 
-exports.api = onRequest({ cors: false }, async (req, res) => {
+exports.api = onRequest({ cors: false, secrets }, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const path = req.path.replace(/^\/api/, "");
     if (path === "/rsvp") return await handleRsvp(req, res);
     if (path === "/join") return await handleJoin(req, res);
-    if (path === "/evolution") return await handleEvolution(req, res);
     if (path === "/whatsapp") return await handleCloud(req, res);
     return res.status(404).json({ error: "Not found" });
   } catch (err) {

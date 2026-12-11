@@ -41,17 +41,6 @@ const DEFAULTS = {
   joinEnabled: true,
   joinRequiresApproval: true,
   appUrl: "",
-  whatsappProvider: "evolution",
-  includeLinks: false,
-  evolutionUrl: "",
-  evolutionInstance: "minyan",
-  evolutionApiKey: "",
-  cloudPhoneNumberId: "",
-  cloudToken: "",
-  cloudInviteTemplate: "minyan_convite",
-  cloudReminderTemplate: "minyan_alerta",
-  cloudCompleteTemplate: "",
-  cloudWelcomeTemplate: "",
 };
 const PLACEHOLDERS = {
   inviteTemplate: ["{name}", "{shul}", "{date}", "{time}", "{answer}", "{yesLink}", "{noLink}", "{link}"],
@@ -243,7 +232,7 @@ function startListeners() {
       first = false;
       fillSettingsForm();
       pickDate(defaultDateMode());
-      if (state.settings.whatsappProvider !== "callmebot") checkWhatsApp();
+      checkWhatsApp();
     } else {
       renderOverview();
     }
@@ -387,15 +376,11 @@ function renderOverview() {
   const isPast = state.date < nowL.date || (state.date === nowL.date && nowL.time >= time);
   const meta = [];
   if (s.paused) meta.push(`<span class="badge no"><span class="dot"></span>Automatic messages paused</span>`);
-  if (s.whatsappProvider !== "callmebot" && state.wa && state.wa.state !== "open") {
+  if (state.wa && state.wa.state !== "open") {
     // Say why, so it's clear what to fix.
-    const reason = state.wa.error || {
-      not_configured: s.whatsappProvider === "cloud" ? "fill in the phone number ID and token" : "fill in the server address and API key",
-      missing: "click Save & connect and scan the QR code",
-      connecting: "scan the QR code with the minyan phone",
-      close: "the phone was disconnected, click Save & connect and scan again",
-    }[state.wa.state] || "";
-    const name = s.whatsappProvider === "cloud" ? "WhatsApp Business" : "WhatsApp";
+    const reason = state.wa.error ||
+      (state.wa.state === "not_configured" ? "the token and phone number ID weren't entered when deploying" : "");
+    const name = "WhatsApp";
     meta.push(`<button type="button" class="badge no badge-alert" data-goto="settings" title="${esc(reason)}">
       <span class="dot"></span>${name} not connected${reason ? `: ${esc(reason.length > 90 ? reason.slice(0, 88) + "…" : reason)}` : ""} →</button>`);
   }
@@ -483,11 +468,6 @@ $("#sendAlertBtn").onclick = async (e) => {
 
 // ───────────────────────── Members ─────────────────────────
 
-function maskKey(k) {
-  if (!k) return `<span class="badge no">Missing</span>`;
-  return `<span class="mono muted">${esc(k.slice(0, 2))}${"•".repeat(Math.max(0, k.length - 2))}</span>`;
-}
-
 function renderMembers() {
   const q = $("#memberSearch").value.trim().toLowerCase();
   const pending = state.members.filter((m) => m.pending);
@@ -511,7 +491,6 @@ function renderMembers() {
   $("#membersBody").innerHTML = list.map((m) => `<tr>
       <td><div class="row"><span class="avatar">${esc(initials(m.name))}</span><strong>${esc(m.name)}</strong></div></td>
       <td class="mono">${esc(m.phone)}</td>
-      <td class="cmb-only">${maskKey(m.apikey)}</td>
       <td><label class="switch"><input type="checkbox" data-toggle="${m.id}" ${m.active ? "checked" : ""}><span class="track"></span></label></td>
       <td><div class="row" style="justify-content:flex-end">
         <button class="icon-btn" title="Send test message" data-test="${m.id}">${ICONS.msg}</button>
@@ -522,6 +501,7 @@ function renderMembers() {
 }
 
 $("#memberSearch").oninput = renderMembers;
+
 $("#copyJoinBtn").onclick = () => copy(`${siteUrl()}/join`, "Sign-up link copied, share it in your WhatsApp group");
 
 let editingId = null;
@@ -530,7 +510,6 @@ function openMemberDialog(m) {
   $("#memberDialogTitle").textContent = m ? "Edit member" : "Add member";
   $("#mName").value = m?.name || "";
   $("#mPhone").value = m?.phone || "";
-  $("#mKey").value = m?.apikey || "";
   $("#mActive").checked = m ? !!m.active : true;
   $("#memberDialog").showModal();
 }
@@ -541,13 +520,12 @@ $("#memberForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("#mName").value.trim();
   const phone = normalizePhone($("#mPhone").value);
-  const apikey = $("#mKey").value.trim();
   if (!name) return toast("Please enter a name", true);
   if (phone.length < 9) return toast("Enter the WhatsApp number with country code", true);
   const dup = state.members.find((m) => m.phone === phone && m.id !== editingId);
   if (dup) return toast(`${dup.name} already has this number`, true);
 
-  const data = { name, phone, apikey, active: $("#mActive").checked, pending: false };
+  const data = { name, phone, active: $("#mActive").checked, pending: false };
   try {
     if (editingId) await updateDoc(doc(db, "members", editingId), data);
     else await addDoc(collection(db, "members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });
@@ -570,7 +548,7 @@ document.addEventListener("click", async (e) => {
     try {
       await updateDoc(doc(db, "members", id), { active: true, pending: false });
       toast(`${m.name} approved`);
-      if (waProvider() !== "callmebot") await call("sendTestMessage", { memberId: id }); // welcome message
+      await call("sendTestMessage", { memberId: id }); // welcome message
     } catch (err) {
       toast(err.message, true);
     }
@@ -582,7 +560,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.test) {
-    if (waProvider() === "callmebot" && !m.apikey) return toast("Add the member's CallMeBot API key first", true);
     t.disabled = true;
     try {
       const r = await call("sendTestMessage", { memberId: id });
@@ -663,7 +640,7 @@ function fillSettingsForm() {
   });
   days = Array.isArray(s.minyanDays) && s.minyanDays.length === 7 ? [...s.minyanDays] : [...DEFAULTS.minyanDays];
   renderDays();
-  applyProvider();
+  renderCloudGuide();
 }
 
 $("#settingsForm").onsubmit = (e) => e.preventDefault();
@@ -694,16 +671,6 @@ async function saveSettings() {
   for (const k of TEMPLATE_KEYS) if (isDefaultText(data[k])) data[k] = "";
   if (!(data.required >= 1)) data.required = DEFAULTS.required;
   if (!(data.reminderMissing >= 1)) data.reminderMissing = DEFAULTS.reminderMissing;
-  // Used in URLs on the Evolution server: keep it to simple characters.
-  data.evolutionInstance = data.evolutionInstance.toLowerCase().normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")
-    || DEFAULTS.evolutionInstance;
-  data.evolutionUrl = data.evolutionUrl.replace(/\/+$/, "");
-  data.cloudPhoneNumberId = data.cloudPhoneNumberId.replace(/\D/g, "");
-  data.cloudToken = data.cloudToken.replace(/\s+/g, "");
-  for (const k of ["cloudInviteTemplate", "cloudReminderTemplate", "cloudCompleteTemplate", "cloudWelcomeTemplate"]) {
-    data[k] = data[k].toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-  }
   try {
     new Intl.DateTimeFormat("en", { timeZone: data.timezone || "x" });
   } catch {
@@ -730,14 +697,15 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   toast("Settings saved");
 });
 
-// ── WhatsApp provider / Evolution connection ──
+// ── WhatsApp (official WhatsApp Business API) ──
 
-const waProvider = () => $("#providerSelect").value || state.settings.whatsappProvider;
-function applyProvider() {
-  for (const p of ["evolution", "cloud", "callmebot"]) document.body.classList.toggle(`p-${p}`, waProvider() === p);
-  renderCloudGuide();
-}
-$("#providerSelect").addEventListener("change", applyProvider);
+// Template names: must match TEMPLATE_NAMES in functions/index.js.
+const TEMPLATE_NAMES = {
+  invite: "minyan_convite",
+  reminder: "minyan_alerta",
+  complete: "minyan_completo",
+  welcome: "minyan_boas_vindas",
+};
 
 // What to type in WhatsApp Manager for each template. The {{n}} order must match
 // TEMPLATE_PARAMS in functions/lib/util.js.
@@ -763,99 +731,51 @@ const CLOUD_GUIDE = {
 };
 function renderCloudGuide() {
   const g = CLOUD_GUIDE[$("#languageSelect").value] || CLOUD_GUIDE.en;
-  const val = (k, d) => esc($(`[data-s="${k}"]`).value.trim() || d);
   const item = (name, body, buttons, optional) => `<li><strong>${name}</strong>${optional ? " (optional)" : ""}
     · Category <strong>Utility</strong> · Language <strong>${g.lang}</strong>
     <pre>${esc(body)}</pre>${buttons ? `Buttons: <strong>Quick reply</strong> “${esc(g.yes)}” and “${esc(g.no)}”, in this order.` : ""}</li>`;
-  $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">In Meta: <strong>WhatsApp Manager → Message templates → Create template</strong>. Use these names and texts exactly, submit, and wait for approval (usually minutes). When Meta asks for sample values, type anything, e.g. Moshe, domingo, 07:30, Beit Chabad.</p>
+  $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved. In Meta: <strong>WhatsApp Manager → Message templates → Create template</strong>. Use these names and texts exactly, submit, and wait for approval (usually minutes). When Meta asks for sample values, type anything, e.g. Moshe, domingo, 07:30, Beit Chabad. If you change the message language, create them again in that language.</p>
     <ol>
-      ${item(val("cloudInviteTemplate", "minyan_convite"), g.invite, true)}
-      ${item(val("cloudReminderTemplate", "minyan_alerta"), g.reminder, true)}
-      ${item(val("cloudCompleteTemplate", "minyan_completo"), g.complete, false, true)}
-      ${item(val("cloudWelcomeTemplate", "minyan_boas_vindas"), g.welcome, false, true)}
+      ${item(TEMPLATE_NAMES.invite, g.invite, true)}
+      ${item(TEMPLATE_NAMES.reminder, g.reminder, true)}
+      ${item(TEMPLATE_NAMES.complete, g.complete, false, true)}
+      ${item(TEMPLATE_NAMES.welcome, g.welcome, false, true)}
     </ol>`;
 }
 $("#languageSelect").addEventListener("change", renderCloudGuide);
-$$("[data-s^=cloud][data-s$=Template]").forEach((el) => el.addEventListener("change", renderCloudGuide));
 
 $("#settingsForm").addEventListener("click", (e) => {
   const b = e.target.closest("[data-copyfield]");
   if (b) copy($(b.dataset.copyfield).value, "Copied");
 });
 
-const WA_LABELS = {
-  open: ["Connected", "yes", "Messages are sent from your WhatsApp number."],
-  connecting: ["Waiting for QR scan", "wait", "Scan the QR code with the minyan phone."],
-  close: ["Disconnected", "no", "Click “Save & connect” and scan the QR code again."],
-  missing: ["Not connected yet", "wait", "Click “Save & connect” to link a WhatsApp number."],
-  not_configured: ["Not set up", "", "Fill in the server address and API key."],
-};
-function renderCloud(st) {
+function renderWa(st) {
+  state.wa = st;
   const ok = st.state === "open";
-  $("#cloudBadge").className = `badge ${ok ? "yes" : st.state === "not_configured" ? "" : "no"}`;
-  $("#cloudBadge").innerHTML = `<span class="dot"></span>${ok ? "Connected" : st.state === "not_configured" ? "Not set up" : "Error"}`;
-  $("#cloudText").textContent = ok
+  $("#waBadge").className = `badge ${ok ? "yes" : "no"}`;
+  $("#waBadge").innerHTML = `<span class="dot"></span>${ok ? "Connected" : st.state === "not_configured" ? "Not set up" : "Error"}`;
+  $("#waText").textContent = ok
     ? `${st.name || ""} ${st.phone || ""}${st.quality ? ` · quality ${st.quality}` : ""}${st.lastIncomingAt ? " · replies are arriving" : ""}`.trim()
-    : st.error || "Fill in the phone number ID and access token.";
+    : st.error || (st.state === "not_configured"
+      ? "Run firebase deploy and enter the access token and phone number ID when asked."
+      : "");
   if (st.webhook) {
     $("#cloudHook").hidden = false;
     $("#cloudHookUrl").value = st.webhook.url;
     $("#cloudHookToken").value = st.webhook.verifyToken;
   }
-}
-function renderWa(st) {
-  state.wa = st;
-  if (st.webhook || waProvider() === "cloud") {
-    renderCloud(st);
-    renderOverview();
-    return;
-  }
-  const [label, cls, text] = WA_LABELS[st.state] || ["Error", "no", ""];
-  $("#waBadge").className = `badge ${cls}`;
-  $("#waBadge").innerHTML = `<span class="dot"></span>${esc(label)}`;
-  $("#waText").textContent = st.error || text;
-  if (st.state === "open") $("#waQr").hidden = true;
   renderOverview();
 }
 async function checkWhatsApp() {
   try {
-    renderWa(await call("evolutionStatus", {}));
+    renderWa(await call("whatsappStatus", {}));
   } catch (err) {
     renderWa({ state: "error", error: err.message });
   }
 }
-$("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, checkWhatsApp);
-$("#cloudCheckBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
-  await saveSettings();
+$("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   await checkWhatsApp();
-  if (state.wa && state.wa.state === "open") toast("WhatsApp Business API connected");
-});
-
-let qrTimer = null;
-$("#waConnectBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
-  await saveSettings();
-  const r = await call("evolutionConnect", {});
-  renderWa(r);
-  if (r.state === "open") return toast("WhatsApp is connected");
-  if (!r.qr) return;
-  $("#waQr img").src = r.qr;
-  $("#waQr").hidden = false;
-  clearInterval(qrTimer);
-  let ticks = 0;
-  qrTimer = setInterval(async () => {
-    ticks++;
-    const st = await call("evolutionStatus", {}).catch(() => null);
-    if (st && st.state === "open") {
-      clearInterval(qrTimer);
-      renderWa(st);
-      toast("WhatsApp connected 🎉");
-    } else if (ticks % 6 === 0) {
-      // QR codes expire after ~40s: fetch a fresh one.
-      const again = await call("evolutionConnect", {}).catch(() => null);
-      if (again && again.qr) $("#waQr img").src = again.qr;
-    }
-    if (ticks > 45) clearInterval(qrTimer); // stop after ~3 minutes
-  }, 4000);
+  if (state.wa && state.wa.state === "open") toast("WhatsApp is connected");
 });
 
 function renderAdmins() {
