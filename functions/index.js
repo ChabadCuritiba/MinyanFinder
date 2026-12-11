@@ -274,34 +274,30 @@ async function syncTemplates(s) {
   const langKey = s.language === "pt" ? "pt" : "en";
   const status = {};
   const names = {};
+  const prev = await ref.get();
+  const created = (prev.exists && prev.get("created")) || [];
   for (const def of META_TEMPLATES) {
-    // A deleted template's name is blocked by Meta for a while, and a template Meta classed
-    // Marketing is never used: then the same message is created under the next name.
-    const candidates = [def.name, `${def.name}_2`, `${def.name}_3`, `${def.name}_4`];
+    // Only reads what's in Meta. Templates are created at most once per name, ever (no copies
+    // under new names): too many submissions / deletions can get the account restricted by Meta.
     let chosen = null;
-    for (const name of candidates) {
-      const have = list.templates.find((t) => t.name === name && t.language === c.lang);
-      if (have) {
-        const bad = (have.category && have.category !== "UTILITY") || /DELET/.test(have.status || "");
-        if (bad) {
-          logger.warn(`templates: ${name} is ${have.category !== "UTILITY" ? `classed ${have.category}` : have.status}; not used`);
-          continue;
-        }
-        chosen = { name, status: have.status };
-        break;
-      }
-      const r = await cloud.createTemplate(c, waba.id, { ...def, name }, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-      if (r.ok) {
-        logger.info(`templates: submitted ${name} (${c.lang}) to Meta`);
-        chosen = { name, status: r.category && r.category !== "UTILITY" ? `CATEGORY_${r.category}` : r.status };
-        break;
-      }
-      logger.warn(`templates: couldn't create ${name}: ${r.error}`);
+    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
+    if (have) {
+      const ok = (!have.category || have.category === "UTILITY") && !/DELET/.test(have.status || "");
+      chosen = { name: def.name, status: ok ? have.status : `NOT_USED_${have.category !== "UTILITY" ? have.category : have.status}` };
+    } else if (!created.includes(`${def.name}:${c.lang}`)) {
+      created.push(`${def.name}:${c.lang}`);
+      await ref.set({ created }, { merge: true }); // remember before calling Meta, so it's never retried
+      const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+      if (r.ok) logger.info(`templates: submitted ${def.name} (${c.lang}) to Meta`);
+      else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
+      chosen = { name: def.name, status: r.ok ? r.status : "ERROR" };
+    } else {
+      chosen = { name: def.name, status: "MISSING" };
     }
     status[def.key] = chosen ? chosen.status : "ERROR";
     names[def.key] = chosen ? chosen.name : def.name;
   }
-  await ref.set({ lang: c.lang, status, names, error: null, checkedAt: Timestamp.now() });
+  await ref.set({ lang: c.lang, status, names, created, error: null, checkedAt: Timestamp.now() });
   logger.info(`templates: ${Object.keys(status).map((k) => `${names[k]}=${status[k]}`).join(", ")}`);
 }
 
