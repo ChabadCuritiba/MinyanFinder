@@ -71,7 +71,7 @@ async function sendMessage(member, text, s, kind = null, vars = {}) {
   if ((kind === "complete" || kind === "welcome") && !(await templateReady(kind, s))) {
     return cloud.sendText(c, member.phone, text);
   }
-  const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind], params, buttons);
+  const r = await cloud.sendTemplate(c, member.phone, await templateName(kind), params, buttons);
   if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
     return cloud.sendText(c, member.phone, text);
   }
@@ -273,21 +273,42 @@ async function syncTemplates(s) {
   if (list.error) return ref.set({ error: list.error, checkedAt: Timestamp.now() }, { merge: true });
   const langKey = s.language === "pt" ? "pt" : "en";
   const status = {};
+  const names = {};
   for (const def of META_TEMPLATES) {
-    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
-    if (have) {
-      // Meta sometimes re-classes a template as Marketing; those are never used.
-      status[def.key] = have.category && have.category !== "UTILITY" ? `CATEGORY_${have.category}` : have.status;
-      if (have.category && have.category !== "UTILITY") logger.warn(`templates: ${def.name} was classed ${have.category} by Meta; not used`);
-      continue;
+    // A deleted template's name is blocked by Meta for a while, and a template Meta classed
+    // Marketing is never used: then the same message is created under the next name.
+    const candidates = [def.name, `${def.name}_2`, `${def.name}_3`, `${def.name}_4`];
+    let chosen = null;
+    for (const name of candidates) {
+      const have = list.templates.find((t) => t.name === name && t.language === c.lang);
+      if (have) {
+        const bad = (have.category && have.category !== "UTILITY") || /DELET/.test(have.status || "");
+        if (bad) {
+          logger.warn(`templates: ${name} is ${have.category !== "UTILITY" ? `classed ${have.category}` : have.status}; not used`);
+          continue;
+        }
+        chosen = { name, status: have.status };
+        break;
+      }
+      const r = await cloud.createTemplate(c, waba.id, { ...def, name }, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+      if (r.ok) {
+        logger.info(`templates: submitted ${name} (${c.lang}) to Meta`);
+        chosen = { name, status: r.category && r.category !== "UTILITY" ? `CATEGORY_${r.category}` : r.status };
+        break;
+      }
+      logger.warn(`templates: couldn't create ${name}: ${r.error}`);
     }
-    const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-    status[def.key] = r.ok ? r.status : "ERROR";
-    if (r.ok) logger.info(`templates: submitted ${def.name} (${c.lang}) to Meta`);
-    else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
+    status[def.key] = chosen ? chosen.status : "ERROR";
+    names[def.key] = chosen ? chosen.name : def.name;
   }
-  await ref.set({ lang: c.lang, status, error: null, checkedAt: Timestamp.now() });
-  logger.info(`templates: ${Object.entries(status).map(([k, v]) => `${TEMPLATE_NAMES[k]}=${v}`).join(", ")}`);
+  await ref.set({ lang: c.lang, status, names, error: null, checkedAt: Timestamp.now() });
+  logger.info(`templates: ${Object.keys(status).map((k) => `${names[k]}=${status[k]}`).join(", ")}`);
+}
+
+/** The template name in use for a kind of message (may be "<name>_2" etc., see syncTemplates). */
+async function templateName(kind) {
+  const snap = await db.doc("system/templates").get();
+  return (snap.exists && snap.get("names") && snap.get("names")[kind]) || TEMPLATE_NAMES[kind];
 }
 
 /** False while Meta hasn't approved the template for this kind of message yet. */
