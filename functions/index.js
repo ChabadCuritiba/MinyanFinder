@@ -50,7 +50,7 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 const TEMPLATE_NAMES = {
   invite: "minyan_presenca",
   shabbat: "minyan_shabat_convite", // Friday: Shabbat Shalom + night / day / both / none
-  reminder: "minyan_alerta",
+  reminder: "minyan_aviso",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
 };
@@ -67,6 +67,10 @@ async function sendMessage(member, text, s, kind = null, vars = {}) {
     kind === "shabbat" ? ["night", "day", "both", "none"].map((a) => `${a}:${vars.date}`) :
     kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
   const params = U.templateParams(kind, { ...vars, date: vars.dateLabel });
+  // Optional messages: plain text while their template isn't approved (or Meta classed it Marketing).
+  if ((kind === "complete" || kind === "welcome") && !(await templateReady(kind, s))) {
+    return cloud.sendText(c, member.phone, text);
+  }
   const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind], params, buttons);
   if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
     return cloud.sendText(c, member.phone, text);

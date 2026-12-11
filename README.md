@@ -71,7 +71,7 @@ firestore.rules    Admin-only database access
 5. Nothing to do for the message templates: every 10 minutes the site creates any missing template in Meta (category **Utility**, in the message language) and notes when Meta approves it. Invitations and alerts wait until their template is approved, then go out by themselves. For reference, the `{{n}}` order is fixed:
    - `minyan_presenca`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul + quick-reply buttons *Sim, eu vou* / *Não posso*
    - `minyan_shabat_convite`: {{1}} name, {{2}} Friday-night time, {{3}} Shabbat-morning time, {{4}} shul + four quick-reply buttons *Sexta à noite* / *Sábado de manhã* / *Os dois* / *Não posso*
-   - `minyan_alerta`: {{1}} name, {{2}} missing, {{3}} date, {{4}} time, {{5}} shul + the same buttons
+   - `minyan_aviso`: {{1}} name, {{2}} missing, {{3}} date, {{4}} time, {{5}} shul + the same buttons
    - optional `minyan_completo`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul
    - optional `minyan_boas_vindas`: {{1}} name, {{2}} shul
 

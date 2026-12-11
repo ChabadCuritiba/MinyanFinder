@@ -95,11 +95,11 @@ const META_TEMPLATES = [
   },
   {
     key: "reminder",
-    name: "minyan_alerta",
+    name: "minyan_aviso", // minyan_alerta was classed Marketing by Meta
     buttons: "yesno",
     body: {
-      pt: "🚨 {{1}}, falta só *{{2}}* para o minyan de {{3}} às {{4}}!\n📍 {{5}}\n\nVocê pode vir? Toque em um botão abaixo 👇",
-      en: "🚨 {{1}}, we are only *{{2}}* short for the minyan on {{3}} at {{4}}!\n📍 {{5}}\n\nCan you make it? Tap a button below 👇",
+      pt: "Olá {{1}}, ainda falta(m) *{{2}}* pessoa(s) para o minyan de {{3}}, às {{4}}.\n📍 {{5}}\n\nVocê pode vir? Responda tocando em um botão abaixo.",
+      en: "Hello {{1}}, the minyan on {{3}} at {{4}} still needs *{{2}}* more.\n📍 {{5}}\n\nCan you come? Reply by tapping a button below.",
     },
     example: { pt: ["Moshe", "1", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "1", "Sunday, 13 December", "07:30", "Beit Chabad"] },
   },
