@@ -357,3 +357,5 @@ dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; mar
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
 .row.nowrap { flex-wrap: nowrap; }
 .row.nowrap input { flex: 1; min-width: 0; }
+.badge-alert { height: auto; min-height: 26px; white-space: normal; text-align: left; line-height: 1.35; padding-top: 4px; padding-bottom: 4px; border: 0; font-family: inherit; cursor: pointer; align-items: flex-start; }
+.badge-alert .dot { margin-top: 5px; flex: none; }

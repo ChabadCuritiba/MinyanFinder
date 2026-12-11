@@ -309,6 +309,10 @@ $$("#tabs .tab").forEach((t) => (t.onclick = () => {
   $$("[data-view]").forEach((v) => (v.hidden = v.dataset.view !== t.dataset.tab));
   window.scrollTo({ top: 0 });
 }));
+document.addEventListener("click", (e) => {
+  const g = e.target.closest("[data-goto]");
+  if (g) $(`#tabs .tab[data-tab="${g.dataset.goto}"]`).click();
+});
 
 // ───────────────────────── Overview ─────────────────────────
 
@@ -384,7 +388,16 @@ function renderOverview() {
   const meta = [];
   if (s.paused) meta.push(`<span class="badge no"><span class="dot"></span>Automatic messages paused</span>`);
   if (s.whatsappProvider !== "callmebot" && state.wa && state.wa.state !== "open") {
-    meta.push(`<span class="badge no"><span class="dot"></span>WhatsApp not connected (see Settings)</span>`);
+    // Say why, so it's clear what to fix.
+    const reason = state.wa.error || {
+      not_configured: s.whatsappProvider === "cloud" ? "fill in the phone number ID and token" : "fill in the server address and API key",
+      missing: "click Save & connect and scan the QR code",
+      connecting: "scan the QR code with the minyan phone",
+      close: "the phone was disconnected, click Save & connect and scan again",
+    }[state.wa.state] || "";
+    const name = s.whatsappProvider === "cloud" ? "WhatsApp Business" : "WhatsApp";
+    meta.push(`<button type="button" class="badge no badge-alert" data-goto="settings" title="${esc(reason)}">
+      <span class="dot"></span>${name} not connected${reason ? `: ${esc(reason.length > 90 ? reason.slice(0, 88) + "…" : reason)}` : ""} →</button>`);
   }
   if (isPast) meta.push(`<span class="badge">Finished</span>`);
   meta.push(ev.invitesSentAt
