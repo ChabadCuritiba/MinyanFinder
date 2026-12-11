@@ -174,3 +174,20 @@ test("button payloads and official-API webhook parsing", () => {
   ]);
   assert.deepStrictEqual(U.templateParams("reminder", { name: "M", missing: 1, date: "d", time: "t", shul: "S" }), ["M", 1, "d", "t", "S"]);
 });
+
+test("Shabbat minyanim: Friday night and Shabbat morning", () => {
+  assert.deepStrictEqual(U.parseEventId("2026-12-11-night"), { date: "2026-12-11", night: true });
+  assert.deepStrictEqual(U.parseEventId("2026-12-12"), { date: "2026-12-12", night: false });
+  assert.strictEqual(U.isValidEventId("2026-12-11-day"), false);
+  assert.strictEqual(U.isShabbatEvent("2026-12-11-night"), true);
+  assert.strictEqual(U.isShabbatEvent("2026-12-12"), true);
+  assert.strictEqual(U.isShabbatEvent("2026-12-11"), false);
+  assert.deepStrictEqual(U.shabbatPair("2026-12-11-night"), { night: "2026-12-11-night", day: "2026-12-12" });
+  assert.deepStrictEqual(U.shabbatPair("2026-12-12"), { night: "2026-12-11-night", day: "2026-12-12" });
+  assert.strictEqual(U.eventTime("2026-12-11-night", s), "19:30");
+  assert.strictEqual(U.eventTime("2026-12-12", s), "10:00");
+  assert.strictEqual(U.eventTime("2026-12-11", s), s.minyanTime);
+  assert.deepStrictEqual(U.parsePayload("both:2026-12-12"), { answer: "both", date: "2026-12-12" });
+  assert.deepStrictEqual(U.SHABBAT_ANSWERS.night, { night: "yes", day: "no" });
+  assert.deepStrictEqual(U.templateParams("shabbat", { name: "M", nightTime: "19:30", dayTime: "10:00", shul: "S" }), ["M", "19:30", "10:00", "S"]);
+});

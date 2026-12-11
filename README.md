@@ -5,6 +5,7 @@ A small Firebase website for getting a minyan together over WhatsApp.
 - **Admin dashboard** (Google sign-in, admins only): live count of who's coming, who said no and who hasn't replied. You can also manage the member list, see the message log and change settings.
 - **WhatsApp invitations** through the official **WhatsApp Business API** (Meta). Every evening before a minyan day, each member gets *"Are you coming tomorrow?"* with two buttons, **Sim, eu vou** / **Não posso**. Typed answers ("sim", "não", 👍 …) work too. The answer is recorded and the member gets a short confirmation.
 - **Automatic "only 1 missing!" alert.** When the count reaches 9/10 (configurable), everyone who hasn't confirmed gets an urgent message. When it reaches 10/10, everyone coming gets "We have a minyan!".
+- **Shabbat minyanim.** With Sat turned on, members get one message on Friday at 12:00 and answer Friday night (19:30), Shabbat morning (10:00), both, or neither. Both times are in Settings; the dashboard has a Morning / Night switch on Fridays.
 - **Shabbat guard.** No automatic messages from Friday afternoon until Saturday night. Anything due in that window goes out after Shabbat. There's also a pause switch for Yom Tov.
 - **Self sign-up page** (`/join`). Members enter their name and number, and you approve them in the dashboard.
 
@@ -69,6 +70,7 @@ firestore.rules    Admin-only database access
 4. Dashboard → **Settings → WhatsApp** → *Check connection* shows the **Callback URL** and **Verify token**. Paste them in Meta → WhatsApp → **Configuration → Webhook** → *Verify and save*, then subscribe to **messages**.
 5. Create the templates shown under *Message templates* in Settings (WhatsApp Manager → Message templates), category **Utility**, in the message language you chose. The `{{n}}` order is fixed:
    - `minyan_convite`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul + quick-reply buttons *Sim, eu vou* / *Não posso*
+   - `minyan_shabat_convite`: {{1}} name, {{2}} Friday-night time, {{3}} Shabbat-morning time, {{4}} shul + four quick-reply buttons *Sexta à noite* / *Sábado de manhã* / *Os dois* / *Não posso*
    - `minyan_alerta`: {{1}} name, {{2}} missing, {{3}} date, {{4}} time, {{5}} shul + the same buttons
    - optional `minyan_completo`: {{1}} name, {{2}} date, {{3}} time, {{4}} shul
    - optional `minyan_boas_vindas`: {{1}} name, {{2}} shul

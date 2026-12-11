@@ -64,10 +64,16 @@
             <h1 id="ovTitle">Tomorrow's minyan</h1>
             <p class="muted" id="ovSubtitle"></p>
           </div>
+          <div class="date-switches">
           <div class="date-switch" id="dateSwitch">
             <button data-d="today">Today</button>
             <button data-d="tomorrow">Tomorrow</button>
             <input type="date" id="datePicker" aria-label="Pick a date">
+          </div>
+          <div class="date-switch" id="partSwitch" hidden>
+            <button data-part="day">Morning</button>
+            <button data-part="night">🌙 Night</button>
+          </div>
           </div>
         </div>
 
@@ -203,9 +209,14 @@
                 </div>
               </div>
               <div class="grid-2">
-                <div class="field"><label>Time</label><input type="time" data-s="minyanTime"></div>
+                <div class="field"><label>Weekday time</label><input type="time" data-s="minyanTime"></div>
                 <div class="field"><label>People needed</label><input type="number" min="1" max="100" data-s="required"></div>
               </div>
+              <div class="grid-2">
+                <div class="field"><label>🌙 Friday night time</label><input type="time" data-s="shabbatNightTime"></div>
+                <div class="field"><label>☀️ Shabbat morning time</label><input type="time" data-s="shabbatDayTime"></div>
+              </div>
+              <p class="small muted">Turn on <strong>Sat</strong> below for Shabbat: on Friday members get one message and answer Friday night, Shabbat morning, both, or can't come.</p>
               <div class="field">
                 <label>Days that need RSVPs</label>
                 <div class="days" id="daysPicker"></div>

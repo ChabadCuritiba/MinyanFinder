@@ -7,6 +7,9 @@ const DEFAULT_SETTINGS = {
   // Language of WhatsApp messages and of the pages members open: "en" or "pt".
   language: "en",
   minyanTime: "07:00",
+  // Shabbat (turned on with Saturday in minyanDays): two minyanim, both asked about on Friday.
+  shabbatNightTime: "19:30", // Friday night
+  shabbatDayTime: "10:00", // Shabbat morning
   required: 10,
   timezone: "America/Sao_Paulo",
   // Index 0 = Sunday … 6 = Saturday. Which days have a minyan that needs RSVPs.
@@ -59,6 +62,46 @@ function withDefaults(settings) {
     if (!v || OLD_DEFAULTS.includes(v)) s[k] = TEMPLATES[s.language][k];
   }
   return s;
+}
+
+/**
+ * Minyan ids: "YYYY-MM-DD" is that day's minyan (on Saturday: Shabbat morning) and
+ * "YYYY-MM-DD-night" is the Friday-night minyan. Returns { date, night } or null.
+ */
+function parseEventId(id) {
+  const m = /^(\d{4}-\d{2}-\d{2})(-night)?$/.exec(String(id || ""));
+  if (!m || !isValidDate(m[1])) return null;
+  return { date: m[1], night: !!m[2] };
+}
+const isValidEventId = (id) => !!parseEventId(id);
+
+/** Is this one of the two Shabbat minyanim (Friday night or Shabbat morning)? */
+function isShabbatEvent(id) {
+  const e = parseEventId(id);
+  return !!e && (e.night || weekdayOf(e.date) === 6);
+}
+
+/** The two Shabbat minyanim that belong together: { night: "<fri>-night", day: "<sat>" }. */
+function shabbatPair(id) {
+  const e = parseEventId(id);
+  const sat = e.night ? addDays(e.date, 1) : e.date;
+  return { night: `${addDays(sat, -1)}-night`, day: sat };
+}
+
+/** Start time of a minyan. */
+function eventTime(id, s) {
+  const e = parseEventId(id);
+  if (e && e.night) return s.shabbatNightTime || "19:30";
+  if (e && weekdayOf(e.date) === 6) return s.shabbatDayTime || "10:00";
+  return s.minyanTime;
+}
+
+/** "sábado, 12 de dezembro" / "sexta-feira, 11 de dezembro, à noite". */
+function eventLabel(id, s) {
+  const e = parseEventId(id);
+  const d = formatDate(e.date, s.locale);
+  if (!e.night) return d;
+  return s.language === "pt" ? `${d}, à noite` : `${d}, evening`;
 }
 
 /** Current local date/time in a timezone: { date: "YYYY-MM-DD", time: "HH:MM" } */
@@ -136,14 +179,26 @@ const TEMPLATE_PARAMS = {
   reminder: ["name", "missing", "date", "time", "shul"],
   complete: ["name", "date", "time", "shul"],
   welcome: ["name", "shul"],
+  shabbat: ["name", "nightTime", "dayTime", "shul"],
 };
 const templateParams = (kind, vars) => (TEMPLATE_PARAMS[kind] || []).map((k) => vars[k]);
 
-/** Quick-reply button payloads look like "yes:2026-12-12". */
+/**
+ * Quick-reply button payloads: "yes:<minyan id>" / "no:<minyan id>", and for the Shabbat
+ * invitation "night|day|both|none:<saturday>".
+ */
 function parsePayload(payload) {
-  const m = /^(yes|no)(?::(\d{4}-\d{2}-\d{2}))?$/.exec(String(payload || ""));
+  const m = /^(yes|no|night|day|both|none)(?::(\d{4}-\d{2}-\d{2}(?:-night)?))?$/.exec(String(payload || ""));
   return m ? { answer: m[1], date: m[2] || null } : null;
 }
+
+/** Shabbat invitation button → answer for each of the two minyanim. */
+const SHABBAT_ANSWERS = {
+  night: { night: "yes", day: "no" },
+  day: { night: "no", day: "yes" },
+  both: { night: "yes", day: "yes" },
+  none: { night: "no", day: "no" },
+};
 
 /**
  * Text for {answer}: how to answer. Evolution reads replies, so by default it's just
@@ -267,6 +322,13 @@ module.exports = {
   TEMPLATE_PARAMS,
   templateParams,
   parsePayload,
+  SHABBAT_ANSWERS,
+  parseEventId,
+  isValidEventId,
+  isShabbatEvent,
+  shabbatPair,
+  eventTime,
+  eventLabel,
   answerText,
   apiText,
   TEMPLATES,

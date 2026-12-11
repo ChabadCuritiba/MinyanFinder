@@ -230,6 +230,8 @@ main.container { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
 .page-head .muted { margin-top: 4px; }
 
 .date-switch { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 3px; gap: 2px; }
+.date-switch[hidden] { display: none; }
+.date-switches { display: flex; gap: 8px; flex-wrap: wrap; }
 .date-switch button {
   height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--muted);
   font: inherit; font-size: 13px; font-weight: 600; border-radius: 9px; cursor: pointer;

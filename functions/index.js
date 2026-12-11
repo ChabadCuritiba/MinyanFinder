@@ -48,7 +48,7 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 // Names of the approved templates in WhatsApp Manager (keep in sync with public/js/app.js).
 const TEMPLATE_NAMES = {
   invite: "minyan_convite",
-  shabbat: "minyan_shabbat", // invitation for a Saturday minyan (Shabbat Shalom)
+  shabbat: "minyan_shabat_convite", // Friday: Shabbat Shalom + night / day / both / none
   reminder: "minyan_alerta",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
@@ -62,13 +62,10 @@ const TEMPLATE_NAMES = {
 async function sendMessage(member, text, s, kind = null, vars = {}) {
   const c = wa(s);
   if (!kind) return cloud.sendText(c, member.phone, text);
-  const buttons = kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
+  const buttons =
+    kind === "shabbat" ? ["night", "day", "both", "none"].map((a) => `${a}:${vars.date}`) :
+    kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
   const params = U.templateParams(kind, { ...vars, date: vars.dateLabel });
-  // Shabbat minyan: the "Shabbat Shalom" invitation, if that template exists.
-  if (kind === "invite" && U.isValidDate(vars.date) && U.weekdayOf(vars.date) === 6) {
-    const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES.shabbat, params, buttons);
-    if (r.ok || r.code !== 132001) return r;
-  }
   const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind], params, buttons);
   if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
     return cloud.sendText(c, member.phone, text);
@@ -91,12 +88,15 @@ async function webhookSecret() {
 }
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
-async function ensureEvent(date, s) {
-  const ref = db.doc(`events/${date}`);
+/** Create the minyan record if needed. `id` is a date, or "<friday>-night". */
+async function ensureEvent(id, s) {
+  const ref = db.doc(`events/${id}`);
+  const e = U.parseEventId(id);
   try {
     await ref.create({
-      date,
-      minyanTime: s.minyanTime,
+      date: e.date,
+      night: e.night,
+      minyanTime: U.eventTime(id, s),
       required: s.required,
       yes: 0,
       no: 0,
@@ -132,6 +132,7 @@ async function responsesFor(date) {
 
 /** Send `template` to each member, log every attempt. */
 async function sendBatch(type, date, members, template, s) {
+  // `date` is the minyan id ("YYYY-MM-DD" or "YYYY-MM-DD-night").
   const evSnap = await db.doc(`events/${date}`).get();
   const ev = evSnap.exists ? evSnap.data() : {};
   const required = ev.required || s.required;
@@ -151,8 +152,8 @@ async function sendBatch(type, date, members, template, s) {
       fullName: m.name,
       minyan: s.minyanName,
       shul: s.minyanName,
-      date: U.formatDate(date, s.locale),
-      time: ev.minyanTime || s.minyanTime,
+      date: U.eventLabel(date, s),
+      time: ev.minyanTime || U.eventTime(date, s),
       yes,
       required,
       missing: Math.max(0, required - yes),
@@ -180,7 +181,43 @@ async function sendBatch(type, date, members, template, s) {
   return { sent, failed };
 }
 
+/**
+ * Shabbat: one message on Friday for both minyanim (Friday night + Shabbat morning),
+ * with buttons Night / Day / Both / Can't come.
+ */
+async function sendShabbatInvites(anyId, s) {
+  const pair = U.shabbatPair(anyId);
+  await Promise.all([ensureEvent(pair.night, s), ensureEvent(pair.day, s)]);
+  const [members, rNight, rDay, evNight, evDay] = await Promise.all([
+    activeMembers(), responsesFor(pair.night), responsesFor(pair.day),
+    db.doc(`events/${pair.night}`).get(), db.doc(`events/${pair.day}`).get(),
+  ]);
+  const targets = members.filter((m) => !rNight[m.id] && !rDay[m.id]);
+  const nightTime = evNight.get("minyanTime") || U.eventTime(pair.night, s);
+  const dayTime = evDay.get("minyanTime") || U.eventTime(pair.day, s);
+  let sent = 0;
+  let failed = 0;
+  for (const m of targets) {
+    const vars = { name: firstName(m.name), nightTime, dayTime, shul: s.minyanName, date: pair.day };
+    const r = await sendMessage(m, "", s, "shabbat", vars);
+    r.ok ? sent++ : failed++;
+    await db.collection("logs").add({
+      at: FieldValue.serverTimestamp(), type: "invite", date: pair.day,
+      memberId: m.id, name: m.name || "", ok: r.ok, error: r.error || null,
+    });
+    await sleep(100);
+  }
+  const mark = { invitesSentAt: Timestamp.now(), invitesSent: FieldValue.increment(sent) };
+  await Promise.all([
+    db.doc(`events/${pair.night}`).set(mark, { merge: true }),
+    db.doc(`events/${pair.day}`).set(mark, { merge: true }),
+  ]);
+  logger.info(`shabbat invite for ${pair.day}: ${sent} sent, ${failed} failed`);
+  return { sent, failed };
+}
+
 async function sendInvites(date, s) {
+  if (U.isShabbatEvent(date)) return sendShabbatInvites(date, s);
   await ensureEvent(date, s);
   const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
   const targets = members.filter((m) => !responses[m.id]);
@@ -217,7 +254,7 @@ async function runAutoMessages(date, s, now) {
   const snap = await ref.get();
   if (!snap.exists) return;
   const ev = snap.data();
-  if (U.isPast(date, ev.minyanTime || s.minyanTime, now)) return;
+  if (U.isPast(U.parseEventId(date).date, ev.minyanTime || U.eventTime(date, s), now)) return;
 
   const due = U.dueAutoMessages(ev, s);
   if (due.complete && (await claim(ref, "completeSentAt"))) await sendComplete(date, s);
@@ -237,9 +274,9 @@ async function requireAdmin(req) {
   if (!snap.exists) throw new HttpsError("permission-denied", "Not an admin.");
 }
 
-function requireDate(date) {
-  if (!U.isValidDate(date)) throw new HttpsError("invalid-argument", "Invalid date.");
-  return date;
+function requireDate(id) {
+  if (!U.isValidEventId(id)) throw new HttpsError("invalid-argument", "Invalid date.");
+  return id;
 }
 
 // ───────────────────────── scheduled job ─────────────────────────
@@ -263,12 +300,15 @@ exports.tick = onSchedule(
       now.time >= inviteTime &&
       !U.isShabbatQuiet(now, s)
     ) {
+      // Tomorrow is Saturday: this sends the Shabbat message (Friday night + Shabbat morning).
       const ref = await ensureEvent(tomorrow, s);
       // Skipped if an admin already sent them manually.
       if (await claim(ref, "invitesSentAt")) await sendInvites(tomorrow, s);
     }
 
-    for (const d of [now.date, tomorrow]) await runAutoMessages(d, s, now);
+    const ids = [now.date, tomorrow];
+    if (U.weekdayOf(now.date) === 5) ids.push(`${now.date}-night`);
+    for (const id of ids) await runAutoMessages(id, s, now);
   },
 );
 
@@ -279,8 +319,8 @@ exports.onResponseWrite = onDocumentWritten(
   // Must run in the region that matches the Firestore database (nam5 = US multi-region → us-central1).
   { document: "events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540, secrets },
   async (e) => {
-  const date = e.params.date;
-  if (!U.isValidDate(date)) return;
+  const date = e.params.date; // minyan id
+  if (!U.isValidEventId(date)) return;
   const s = await getSettings();
   await ensureEvent(date, s);
 
@@ -358,18 +398,18 @@ async function rsvpView(date, member, s, now) {
     db.doc(`events/${date}/responses/${member.id}`).get(),
   ]);
   const ev = evSnap.exists ? evSnap.data() : {};
-  const time = ev.minyanTime || s.minyanTime;
+  const time = ev.minyanTime || U.eventTime(date, s);
   return {
     lang: s.language,
     name: firstName(member.name),
     minyan: s.minyanName,
     date,
-    dateLabel: U.formatDate(date, s.locale),
+    dateLabel: U.eventLabel(date, s),
     time,
     status: rSnap.exists ? rSnap.data().status : null,
     yes: ev.yes || 0,
     required: ev.required || s.required,
-    closed: U.isPast(date, time, now),
+    closed: U.isPast(U.parseEventId(date).date, time, now),
   };
 }
 
@@ -380,7 +420,8 @@ async function handleRsvp(req, res) {
   const s = await getSettings();
   const now = U.nowIn(s.timezone);
 
-  if (!U.isValidDate(date) || date < U.addDays(now.date, -1) || date > U.addDays(now.date, 14)) {
+  const day = U.isValidEventId(date) && U.parseEventId(date).date;
+  if (!day || day < U.addDays(now.date, -1) || day > U.addDays(now.date, 14)) {
     return res.status(400).json({ error: U.apiText(s, "linkInvalid"), lang: s.language });
   }
   const member = await memberByToken(token);
@@ -453,20 +494,50 @@ async function memberByPhone(digits) {
   return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
 }
 
-/** The minyan a WhatsApp reply refers to: tomorrow's if invites went out, else today's. */
+/** Is minyan `id` open for answers (invited and not started)? Returns its data or null. */
+async function openEvent(id, s, now) {
+  const snap = await db.doc(`events/${id}`).get();
+  if (!snap.exists) return null;
+  const ev = snap.data();
+  if (!(ev.invitesSentAt || ev.reminderSentAt)) return null;
+  if (U.isPast(U.parseEventId(id).date, ev.minyanTime || U.eventTime(id, s), now)) return null;
+  return ev;
+}
+
+/** The minyan a typed reply refers to: tomorrow's once invites went out, else tonight's / today's. */
 async function openEventDate(s, now, preferred = null) {
   // A tapped button says exactly which minyan it was for.
-  const dates = preferred ? [preferred] : [U.addDays(now.date, 1), now.date];
-  for (const date of dates) {
-    const snap = await db.doc(`events/${date}`).get();
-    if (!snap.exists) continue;
-    const ev = snap.data();
-    if ((ev.invitesSentAt || ev.reminderSentAt) && !U.isPast(date, ev.minyanTime || s.minyanTime, now)) {
-      return { date, ev };
-    }
+  const ids = preferred ? [preferred] : [U.addDays(now.date, 1), `${now.date}-night`, now.date];
+  for (const id of ids) {
+    const ev = await openEvent(id, s, now);
+    if (ev) return { date: id, ev };
   }
   return null;
 }
+
+/**
+ * Work out which minyanim an answer is for: [{ id, ev, status }].
+ * Shabbat buttons (and typed answers while the Shabbat message is open) cover both
+ * Friday night and Shabbat morning; anything else covers one minyan.
+ */
+async function answerPlan(s, now, answer, button) {
+  const shabbatButton = U.SHABBAT_ANSWERS[answer];
+  const open = await openEventDate(s, now, button && button.date);
+  if (!open) return [];
+  if (!U.isShabbatEvent(open.date) || (button && !shabbatButton)) {
+    return shabbatButton ? [] : [{ id: open.date, ev: open.ev, status: answer }];
+  }
+  const pair = U.shabbatPair(open.date);
+  const wanted = shabbatButton || { night: answer, day: answer };
+  const plan = [];
+  for (const part of ["night", "day"]) {
+    const ev = await openEvent(pair[part], s, now);
+    if (ev) plan.push({ id: pair[part], ev, status: wanted[part], part });
+  }
+  return plan;
+}
+
+const SHABBAT_SHALOM = { pt: "Shabat Shalom! 🕯️🕯️", en: "Shabbat Shalom! 🕯️🕯️" };
 
 /**
  * Record a WhatsApp answer ({ digits, text, payload?, id, ts }) and reply once.
@@ -479,48 +550,65 @@ async function processReply(s, now, msg) {
 
   const member = await memberByPhone(msg.digits);
   if (!member || !member.active) return;
-  const open = await openEventDate(s, now, button && button.date);
-  if (!open) return;
+  const plan = await answerPlan(s, now, answer, button);
+  if (!plan.length) return;
 
-  // Record the answer and decide on a reply in one transaction, so the same message
+  // Record the answer(s) and decide on a reply in one transaction, so the same message
   // delivered twice (webhook retries) or a burst of messages gets at most one reply.
-  const ref = db.doc(`events/${open.date}/responses/${member.id}`);
+  // Reply bookkeeping lives on the last minyan of the plan.
+  const refs = plan.map((p) => db.doc(`events/${p.id}/responses/${member.id}`));
+  const main = refs[refs.length - 1];
   const shouldReply = await db.runTransaction(async (tx) => {
-    const prev = (await tx.get(ref)).data() || {};
-    if (msg.id && prev.lastMsgId === msg.id) return false; // exact duplicate
-    const changed = prev.status !== answer;
-    if (!changed) return false; // same answer again: nothing to record or reply
-    const lastAck = prev.ackAt ? prev.ackAt.toMillis() : 0;
-    const ackCount = prev.ackCount || 0;
+    const prevs = await Promise.all(refs.map((r) => tx.get(r)));
+    const prev = prevs.map((p) => p.data() || {});
+    const last = prev[prev.length - 1];
+    if (msg.id && last.lastMsgId === msg.id) return false; // exact duplicate
+    if (plan.every((p, i) => prev[i].status === p.status)) return false; // nothing changed
+    const lastAck = last.ackAt ? last.ackAt.toMillis() : 0;
+    const ackCount = last.ackCount || 0;
     // Reply only when the answer changes, at most once a minute and 5 times a day.
     const reply = Date.now() - lastAck > 60 * 1000 && ackCount < 5;
-    tx.set(ref, {
-      status: answer,
-      name: member.name || "",
-      via: "whatsapp",
-      lastMsgId: msg.id || null,
-      updatedAt: FieldValue.serverTimestamp(),
-      ...(reply ? { ackAt: Timestamp.now(), ackCount: ackCount + 1 } : {}),
-    }, { merge: true });
+    plan.forEach((p, i) => {
+      tx.set(refs[i], {
+        status: p.status,
+        name: member.name || "",
+        via: "whatsapp",
+        lastMsgId: msg.id || null,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(reply && refs[i] === main ? { ackAt: Timestamp.now(), ackCount: ackCount + 1 } : {}),
+      }, { merge: true });
+    });
     return reply;
   });
   if (!shouldReply) return;
 
-  const all = await db.collection(`events/${open.date}/responses`).where("status", "==", "yes").get();
-  const required = open.ev.required || s.required;
-  const ack = U.fillTemplate(answer === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
-    name: firstName(member.name),
-    minyan: s.minyanName,
-    shul: s.minyanName,
-    date: U.formatDate(open.date, s.locale),
-    time: open.ev.minyanTime || s.minyanTime,
-    yes: all.size,
-    required,
-    missing: Math.max(0, required - all.size),
-  });
-  if (!ack) return;
-  const shabbat = U.weekdayOf(open.date) === 6 ? `\n\n${s.language === "pt" ? "Shabat Shalom! 🕯️🕯️" : "Shabbat Shalom! 🕯️🕯️"}` : "";
-  await sendMessage(member, ack + shabbat, s);
+  const pt = s.language === "pt";
+  const shabbat = U.isShabbatEvent(plan[0].id) ? `\n\n${SHABBAT_SHALOM[pt ? "pt" : "en"]}` : "";
+  let ack;
+  if (plan.length === 2) {
+    const line = (p) => {
+      const t = p.ev.minyanTime || U.eventTime(p.id, s);
+      const what = p.part === "night" ? (pt ? "🌙 Sexta à noite" : "🌙 Friday night") : (pt ? "☀️ Sábado de manhã" : "☀️ Shabbat morning");
+      const ans = p.status === "yes" ? (pt ? "vou ✅" : "coming ✅") : (pt ? "não vou ❌" : "not coming ❌");
+      return `${what} (${t}): ${ans}`;
+    };
+    ack = `${pt ? `Obrigado, ${firstName(member.name)}! Anotado:` : `Thanks ${firstName(member.name)}! Noted:`}\n${plan.map(line).join("\n")}`;
+  } else {
+    const p = plan[0];
+    const all = await db.collection(`events/${p.id}/responses`).where("status", "==", "yes").get();
+    const required = p.ev.required || s.required;
+    ack = U.fillTemplate(p.status === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
+      name: firstName(member.name),
+      minyan: s.minyanName,
+      shul: s.minyanName,
+      date: U.eventLabel(p.id, s),
+      time: p.ev.minyanTime || U.eventTime(p.id, s),
+      yes: all.size,
+      required,
+      missing: Math.max(0, required - all.size),
+    });
+  }
+  if (ack) await sendMessage(member, ack + shabbat, s);
 }
 
 // Meta calls this for incoming WhatsApp Business messages (and to verify the URL once).

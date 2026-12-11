@@ -24,6 +24,8 @@ const DEFAULTS = {
   minyanName: "Minyan",
   language: "en",
   minyanTime: "07:00",
+  shabbatNightTime: "19:30",
+  shabbatDayTime: "10:00",
   required: 10,
   timezone: "America/Sao_Paulo",
   minyanDays: [true, true, true, true, true, true, false],
@@ -76,7 +78,8 @@ const state = {
   user: null,
   settings: { ...DEFAULTS },
   members: [],
-  date: null,
+  date: null, // the selected day
+  night: false, // Friday: Friday-night (Kabbalat Shabbat) minyan instead of the morning one
   dateMode: "tomorrow",
   event: {},
   responses: {},
@@ -110,6 +113,21 @@ function fmtDate(dateStr) {
   return new Date(`${dateStr}T12:00:00Z`).toLocaleDateString(undefined, {
     timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
   });
+}
+function weekdayOf(dateStr) {
+  return new Date(`${dateStr}T12:00:00Z`).getUTCDay();
+}
+// Minyan ids: "YYYY-MM-DD", or "<friday>-night" for Friday night. Same as functions/lib/util.js.
+function eventId() {
+  return state.date + (state.night ? "-night" : "");
+}
+function eventTimeOf(id, s) {
+  if (id.endsWith("-night")) return s.shabbatNightTime || "19:30";
+  if (weekdayOf(id.slice(0, 10)) === 6) return s.shabbatDayTime || "10:00";
+  return s.minyanTime;
+}
+function fmtEvent(id) {
+  return fmtDate(id.slice(0, 10)) + (id.endsWith("-night") ? " · night 🌙" : "");
 }
 function fmtTs(ts) {
   if (!ts || !ts.toDate) return "";
@@ -256,26 +274,36 @@ function startListeners() {
 function defaultDateMode() {
   const s = state.settings;
   const now = nowIn(s.timezone);
-  const todayIsMinyan = s.minyanDays[new Date(`${now.date}T12:00:00Z`).getUTCDay()];
-  return todayIsMinyan && now.time < s.minyanTime ? "today" : "tomorrow";
+  const todayIsMinyan = s.minyanDays[weekdayOf(now.date)];
+  if (todayIsMinyan && now.time < eventTimeOf(now.date, s)) return "today";
+  // Friday after the morning minyan: tonight's Shabbat minyan.
+  if (weekdayOf(now.date) === 5 && s.minyanDays[6] && now.time < eventTimeOf(`${now.date}-night`, s)) return "tonight";
+  return "tomorrow";
 }
 
-function pickDate(mode, explicit) {
+function pickDate(mode, explicit, night = false) {
   const now = nowIn(state.settings.timezone);
+  if (mode === "tonight") { mode = "today"; night = true; }
   state.dateMode = mode;
   state.date = mode === "today" ? now.date : mode === "tomorrow" ? addDays(now.date, 1) : explicit;
-  $$("#dateSwitch button").forEach((b) => b.classList.toggle("active", b.dataset.d === mode));
+  // Friday has two minyanim when Shabbat is on: morning and Friday night.
+  const friday = weekdayOf(state.date) === 5 && state.settings.minyanDays[6];
+  state.night = friday && night;
+  $("#partSwitch").hidden = !friday;
+  $$("#partSwitch button").forEach((b) => b.classList.toggle("active", (b.dataset.part === "night") === state.night));
+  $$("#dateSwitch button[data-d]").forEach((b) => b.classList.toggle("active", b.dataset.d === mode));
   $("#datePicker").value = state.date;
+  const id = eventId();
 
   dateUnsubs.forEach((u) => u());
   state.event = {};
   state.responses = {};
   dateUnsubs = [
-    onSnapshot(doc(db, "events", state.date), (snap) => {
+    onSnapshot(doc(db, "events", id), (snap) => {
       state.event = snap.exists() ? snap.data() : {};
       renderOverview();
     }),
-    onSnapshot(collection(db, "events", state.date, "responses"), (snap) => {
+    onSnapshot(collection(db, "events", id, "responses"), (snap) => {
       state.responses = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
       renderOverview();
     }),
@@ -283,7 +311,8 @@ function pickDate(mode, explicit) {
   renderOverview();
 }
 
-$$("#dateSwitch button").forEach((b) => (b.onclick = () => pickDate(b.dataset.d)));
+$$("#dateSwitch button[data-d]").forEach((b) => (b.onclick = () => pickDate(b.dataset.d)));
+$$("#partSwitch button").forEach((b) => (b.onclick = () => pickDate(state.dateMode, state.date, b.dataset.part === "night")));
 $("#datePicker").onchange = (e) => {
   if (!e.target.value) return;
   const now = nowIn(state.settings.timezone);
@@ -332,7 +361,7 @@ function renderOverview() {
   const s = state.settings;
   const ev = state.event;
   const required = ev.required || Number(s.required) || 10;
-  const time = ev.minyanTime || s.minyanTime;
+  const time = ev.minyanTime || eventTimeOf(eventId(), s);
   const memberById = Object.fromEntries(state.members.map((m) => [m.id, m]));
 
   const yes = [];
@@ -351,9 +380,12 @@ function renderOverview() {
   const full = missing === 0;
 
   // Title
-  const label = state.dateMode === "today" ? "Today's minyan" : state.dateMode === "tomorrow" ? "Tomorrow's minyan" : "Minyan";
+  const label = state.night
+    ? (state.dateMode === "today" ? "Tonight's minyan" : "Friday night minyan")
+    : weekdayOf(state.date) === 6 ? "Shabbat morning minyan"
+    : state.dateMode === "today" ? "Today's minyan" : state.dateMode === "tomorrow" ? "Tomorrow's minyan" : "Minyan";
   $("#ovTitle").textContent = label;
-  $("#ovSubtitle").textContent = `${fmtDate(state.date)} · ${time}`;
+  $("#ovSubtitle").textContent = `${fmtEvent(eventId())} · ${time}`;
 
   // Ring
   const C = 2 * Math.PI * 68;
@@ -385,9 +417,10 @@ function renderOverview() {
       <span class="dot"></span>${name} not connected${reason ? `: ${esc(reason.length > 90 ? reason.slice(0, 88) + "…" : reason)}` : ""} →</button>`);
   }
   if (isPast) meta.push(`<span class="badge">Finished</span>`);
+  const shabbatish = state.night || weekdayOf(state.date) === 6;
   meta.push(ev.invitesSentAt
     ? `<span class="badge accent">Invitations sent ${esc(fmtTs(ev.invitesSentAt))}</span>`
-    : `<span class="badge">Invitations not sent yet${s.autoInvites ? ` · auto at ${esc(s.inviteTime)} the day before` : ""}</span>`);
+    : `<span class="badge">Invitations not sent yet${s.autoInvites ? ` · auto at ${esc(shabbatish ? s.fridayInviteTime + " on Friday" : s.inviteTime + " the day before")}` : ""}</span>`);
   if (ev.reminderSentAt) meta.push(`<span class="badge wait">Alert sent ${esc(fmtTs(ev.reminderSentAt))}</span>`);
   else if (s.autoReminder && !full) meta.push(`<span class="badge">Auto alert when ${s.reminderMissing} missing</span>`);
   $("#heroMeta").innerHTML = meta.join("");
@@ -408,7 +441,7 @@ document.addEventListener("click", async (e) => {
   const setBtn = e.target.closest("[data-set]");
   if (setBtn) {
     const id = setBtn.dataset.id;
-    const ref = doc(db, "events", state.date, "responses", id);
+    const ref = doc(db, "events", eventId(), "responses", id);
     const m = state.members.find((x) => x.id === id);
     try {
       if (setBtn.dataset.set === "clear") await deleteDoc(ref);
@@ -429,7 +462,7 @@ document.addEventListener("click", async (e) => {
   const copyBtn = e.target.closest("[data-copy]");
   if (copyBtn) {
     const m = state.members.find((x) => x.id === copyBtn.dataset.copy);
-    if (m) copy(`${siteUrl()}/r.html?e=${state.date}&t=${m.token}`, "Personal RSVP link copied");
+    if (m) copy(`${siteUrl()}/r.html?e=${eventId()}&t=${m.token}`, "Personal RSVP link copied");
   }
 });
 
@@ -442,12 +475,14 @@ $("#sendInvitesBtn").onclick = async (e) => {
   const n = state.members.filter((m) => m.active && !state.responses[m.id]).length;
   const ok = await confirmBox(
     "Send invitations?",
-    `${n} member${n === 1 ? "" : "s"} who haven't replied yet will get a WhatsApp asking if they're coming on ${fmtDate(state.date)}.`,
+    state.night || weekdayOf(state.date) === 6
+      ? "Members who haven't answered yet get the Shabbat message: Friday night, Shabbat morning, both, or can't come."
+      : `${n} member${n === 1 ? "" : "s"} who haven't replied yet will get a WhatsApp asking if they're coming on ${fmtDate(state.date)}.`,
     "Send now",
   );
   if (!ok) return;
   await withBusy(btn, async () => {
-    const r = await call("sendInvitesNow", { date: state.date });
+    const r = await call("sendInvitesNow", { date: eventId() });
     toast(`Sent ${r.sent}${r.failed ? `, ${r.failed} failed (see Messages)` : ""}`, r.failed > 0);
   });
 };
@@ -461,7 +496,7 @@ $("#sendAlertBtn").onclick = async (e) => {
   );
   if (!ok) return;
   await withBusy(btn, async () => {
-    const r = await call("sendAlertNow", { date: state.date });
+    const r = await call("sendAlertNow", { date: eventId() });
     toast(`Alert sent to ${r.sent}${r.failed ? `, ${r.failed} failed` : ""}`, r.failed > 0);
   });
 };
@@ -687,9 +722,10 @@ async function updateUpcomingEvents(data) {
   const snap = await getDocs(query(collection(db, "events"), where("date", ">=", now.date)));
   await Promise.all(snap.docs.map((d) => {
     const ev = d.data();
-    if (ev.date === now.date && now.time >= (ev.minyanTime || data.minyanTime)) return null;
-    if (ev.minyanTime === data.minyanTime && ev.required === data.required) return null;
-    return updateDoc(d.ref, { minyanTime: data.minyanTime, required: data.required });
+    const time = eventTimeOf(d.id, data);
+    if (ev.date === now.date && now.time >= (ev.minyanTime || time)) return null;
+    if (ev.minyanTime === time && ev.required === data.required) return null;
+    return updateDoc(d.ref, { minyanTime: time, required: data.required });
   }));
 }
 $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
@@ -702,7 +738,7 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 // Template names: must match TEMPLATE_NAMES in functions/index.js.
 const TEMPLATE_NAMES = {
   invite: "minyan_convite",
-  shabbat: "minyan_shabbat",
+  shabbat: "minyan_shabat_convite",
   reminder: "minyan_alerta",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
@@ -716,7 +752,8 @@ const CLOUD_GUIDE = {
     yes: "Sim, eu vou",
     no: "Não posso",
     invite: "Shalom {{1}}! 👋\n\nVocê vem ao minyan amanhã, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
-    shabbat: "Shabat Shalom, {{1}}! 🕯️🕯️\n\nVocê vem ao minyan de Shabat, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
+    shabbat: "Shabat Shalom, {{1}}! 🕯️🕯️\n\nVocê vem ao minyan de Shabat?\n🌙 Sexta à noite, às *{{2}}*\n☀️ Sábado de manhã, às *{{3}}*\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
+    shabbatButtons: ["Sexta à noite", "Sábado de manhã", "Os dois", "Não posso"],
     reminder: "🚨 {{1}}, falta só *{{2}}* para o minyan de {{3}} às {{4}}!\n📍 {{5}}\n\nVocê pode vir? Toque em um botão abaixo 👇",
     complete: "✅ {{1}}, temos minyan! Confirmados para {{2}} às {{3}}.\n📍 {{4}}\n\nAté lá!",
     welcome: "Shalom {{1}}! Agora você está na lista de WhatsApp do minyan ({{2}}). Na véspera de cada minyan você vai receber uma mensagem perguntando se vem. 🙏",
@@ -726,7 +763,8 @@ const CLOUD_GUIDE = {
     yes: "Yes, I'm coming",
     no: "No, I can't",
     invite: "Shalom {{1}}! 👋\n\nAre you coming to the minyan tomorrow, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
-    shabbat: "Shabbat Shalom, {{1}}! 🕯️🕯️\n\nAre you coming to the Shabbat minyan, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
+    shabbat: "Shabbat Shalom, {{1}}! 🕯️🕯️\n\nAre you coming to the Shabbat minyan?\n🌙 Friday night at *{{2}}*\n☀️ Shabbat morning at *{{3}}*\n📍 *{{4}}*\n\nTap a button below 👇",
+    shabbatButtons: ["Friday night", "Shabbat morning", "Both", "Can't come"],
     reminder: "🚨 {{1}}, we are only *{{2}}* short for the minyan on {{3}} at {{4}}!\n📍 {{5}}\n\nCan you make it? Tap a button below 👇",
     complete: "✅ {{1}}, we have a minyan! Confirmed for {{2}} at {{3}}.\n📍 {{4}}\n\nSee you there!",
     welcome: "Shalom {{1}}! You're now on the WhatsApp list for the minyan at {{2}}. The evening before each minyan you'll get a message asking if you're coming. 🙏",
@@ -736,11 +774,11 @@ function renderCloudGuide() {
   const g = CLOUD_GUIDE[$("#languageSelect").value] || CLOUD_GUIDE.en;
   const item = (name, body, buttons, optional) => `<li><strong>${name}</strong>${optional ? " (optional)" : ""}
     · Category <strong>Utility</strong> · Language <strong>${g.lang}</strong>
-    <pre>${esc(body)}</pre>${buttons ? `Buttons: <strong>Quick reply</strong> “${esc(g.yes)}” and “${esc(g.no)}”, in this order.` : ""}</li>`;
+    <pre>${esc(body)}</pre>${buttons ? `Buttons: <strong>Quick reply</strong> ${(Array.isArray(buttons) ? buttons : [g.yes, g.no]).map((b) => `“${esc(b)}”`).join(", ")}, in this order.` : ""}</li>`;
   $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved. In Meta: <strong>WhatsApp Manager → Message templates → Create template</strong>. Use these names and texts exactly, submit, and wait for approval (usually minutes). When Meta asks for sample values, type anything, e.g. Moshe, domingo, 07:30, Beit Chabad. If you change the message language, create them again in that language.</p>
     <ol>
       ${item(TEMPLATE_NAMES.invite, g.invite, true)}
-      ${item(TEMPLATE_NAMES.shabbat, g.shabbat, true, true)}
+      ${item(TEMPLATE_NAMES.shabbat, g.shabbat, g.shabbatButtons)}
       ${item(TEMPLATE_NAMES.reminder, g.reminder, true)}
       ${item(TEMPLATE_NAMES.complete, g.complete, false, true)}
       ${item(TEMPLATE_NAMES.welcome, g.welcome, false, true)}
