@@ -702,6 +702,7 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 // Template names: must match TEMPLATE_NAMES in functions/index.js.
 const TEMPLATE_NAMES = {
   invite: "minyan_convite",
+  shabbat: "minyan_shabbat",
   reminder: "minyan_alerta",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
@@ -715,6 +716,7 @@ const CLOUD_GUIDE = {
     yes: "Sim, eu vou",
     no: "Não posso",
     invite: "Shalom {{1}}! 👋\n\nVocê vem ao minyan amanhã, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
+    shabbat: "Shabat Shalom, {{1}}! 🕯️🕯️\n\nVocê vem ao minyan de Shabat, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
     reminder: "🚨 {{1}}, falta só *{{2}}* para o minyan de {{3}} às {{4}}!\n📍 {{5}}\n\nVocê pode vir? Toque em um botão abaixo 👇",
     complete: "✅ {{1}}, temos minyan! Confirmados para {{2}} às {{3}}.\n📍 {{4}}\n\nAté lá!",
     welcome: "Shalom {{1}}! Agora você está na lista de WhatsApp do minyan ({{2}}). Na véspera de cada minyan você vai receber uma mensagem perguntando se vem. 🙏",
@@ -724,6 +726,7 @@ const CLOUD_GUIDE = {
     yes: "Yes, I'm coming",
     no: "No, I can't",
     invite: "Shalom {{1}}! 👋\n\nAre you coming to the minyan tomorrow, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
+    shabbat: "Shabbat Shalom, {{1}}! 🕯️🕯️\n\nAre you coming to the Shabbat minyan, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
     reminder: "🚨 {{1}}, we are only *{{2}}* short for the minyan on {{3}} at {{4}}!\n📍 {{5}}\n\nCan you make it? Tap a button below 👇",
     complete: "✅ {{1}}, we have a minyan! Confirmed for {{2}} at {{3}}.\n📍 {{4}}\n\nSee you there!",
     welcome: "Shalom {{1}}! You're now on the WhatsApp list for the minyan at {{2}}. The evening before each minyan you'll get a message asking if you're coming. 🙏",
@@ -737,6 +740,7 @@ function renderCloudGuide() {
   $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved. In Meta: <strong>WhatsApp Manager → Message templates → Create template</strong>. Use these names and texts exactly, submit, and wait for approval (usually minutes). When Meta asks for sample values, type anything, e.g. Moshe, domingo, 07:30, Beit Chabad. If you change the message language, create them again in that language.</p>
     <ol>
       ${item(TEMPLATE_NAMES.invite, g.invite, true)}
+      ${item(TEMPLATE_NAMES.shabbat, g.shabbat, true, true)}
       ${item(TEMPLATE_NAMES.reminder, g.reminder, true)}
       ${item(TEMPLATE_NAMES.complete, g.complete, false, true)}
       ${item(TEMPLATE_NAMES.welcome, g.welcome, false, true)}

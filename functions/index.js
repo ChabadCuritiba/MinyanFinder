@@ -48,6 +48,7 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 // Names of the approved templates in WhatsApp Manager (keep in sync with public/js/app.js).
 const TEMPLATE_NAMES = {
   invite: "minyan_convite",
+  shabbat: "minyan_shabbat", // invitation for a Saturday minyan (Shabbat Shalom)
   reminder: "minyan_alerta",
   complete: "minyan_completo",
   welcome: "minyan_boas_vindas",
@@ -62,8 +63,13 @@ async function sendMessage(member, text, s, kind = null, vars = {}) {
   const c = wa(s);
   if (!kind) return cloud.sendText(c, member.phone, text);
   const buttons = kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
-  const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind],
-    U.templateParams(kind, { ...vars, date: vars.dateLabel }), buttons);
+  const params = U.templateParams(kind, { ...vars, date: vars.dateLabel });
+  // Shabbat minyan: the "Shabbat Shalom" invitation, if that template exists.
+  if (kind === "invite" && U.isValidDate(vars.date) && U.weekdayOf(vars.date) === 6) {
+    const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES.shabbat, params, buttons);
+    if (r.ok || r.code !== 132001) return r;
+  }
+  const r = await cloud.sendTemplate(c, member.phone, TEMPLATE_NAMES[kind], params, buttons);
   if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
     return cloud.sendText(c, member.phone, text);
   }
@@ -248,7 +254,8 @@ exports.tick = onSchedule(
     const now = U.nowIn(s.timezone);
     const tomorrow = U.addDays(now.date, 1);
     const isFriday = U.weekdayOf(now.date) === 5;
-    const inviteTime = isFriday && s.shabbatGuard ? s.fridayInviteTime : s.inviteTime;
+    // Friday: invitations for the Shabbat minyan go out earlier, before Shabbat.
+    const inviteTime = isFriday ? s.fridayInviteTime : s.inviteTime;
 
     if (
       s.autoInvites &&
@@ -511,7 +518,9 @@ async function processReply(s, now, msg) {
     required,
     missing: Math.max(0, required - all.size),
   });
-  if (ack) await sendMessage(member, ack, s);
+  if (!ack) return;
+  const shabbat = U.weekdayOf(open.date) === 6 ? `\n\n${s.language === "pt" ? "Shabat Shalom! 🕯️🕯️" : "Shabbat Shalom! 🕯️🕯️"}` : "";
+  await sendMessage(member, ack + shabbat, s);
 }
 
 // Meta calls this for incoming WhatsApp Business messages (and to verify the URL once).
