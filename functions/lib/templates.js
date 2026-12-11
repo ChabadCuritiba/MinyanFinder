@@ -61,4 +61,68 @@ const REPLY_HINT = {
 };
 
 const LOCALES = { en: "en-GB", pt: "pt-BR" };
-module.exports = { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES };
+
+// The WhatsApp Business templates the app sends, as created in Meta (one per language).
+// {{n}} order must match TEMPLATE_PARAMS in functions/lib/util.js; button order must match
+// the payloads in functions/index.js (sendMessage). Created automatically from Settings.
+const META_BUTTONS = {
+  yesno: { pt: ["Sim, eu vou", "Não posso"], en: ["Yes, I'm coming", "No, I can't"] },
+  shabbat: {
+    pt: ["Sexta à noite", "Sábado de manhã", "Os dois", "Não posso"],
+    en: ["Friday night", "Shabbat morning", "Both", "Can't come"],
+  },
+};
+const META_TEMPLATES = [
+  {
+    key: "invite",
+    name: "minyan_convite",
+    buttons: "yesno",
+    body: {
+      pt: "Shalom {{1}}! 👋\n\nVocê vem ao minyan amanhã, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
+      en: "Shalom {{1}}! 👋\n\nAre you coming to the minyan tomorrow, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
+    },
+    example: { pt: ["Moshe", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "Sunday, 13 December", "07:30", "Beit Chabad"] },
+  },
+  {
+    key: "shabbat",
+    name: "minyan_shabat_convite",
+    buttons: "shabbat",
+    body: {
+      pt: "Confirmação de presença no minyan de Shabat.\n\n{{1}}, você vem?\n🌙 Sexta à noite, às *{{2}}*\n☀️ Sábado de manhã, às *{{3}}*\n📍 *{{4}}*\n\nResponda tocando em um botão abaixo.",
+      en: "RSVP for the Shabbat minyan.\n\n{{1}}, are you coming?\n🌙 Friday night at *{{2}}*\n☀️ Shabbat morning at *{{3}}*\n📍 *{{4}}*\n\nReply by tapping a button below.",
+    },
+    example: { pt: ["Moshe", "19:30", "10:00", "Beit Chabad"], en: ["Moshe", "19:30", "10:00", "Beit Chabad"] },
+  },
+  {
+    key: "reminder",
+    name: "minyan_alerta",
+    buttons: "yesno",
+    body: {
+      pt: "🚨 {{1}}, falta só *{{2}}* para o minyan de {{3}} às {{4}}!\n📍 {{5}}\n\nVocê pode vir? Toque em um botão abaixo 👇",
+      en: "🚨 {{1}}, we are only *{{2}}* short for the minyan on {{3}} at {{4}}!\n📍 {{5}}\n\nCan you make it? Tap a button below 👇",
+    },
+    example: { pt: ["Moshe", "1", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "1", "Sunday, 13 December", "07:30", "Beit Chabad"] },
+  },
+  {
+    key: "complete",
+    name: "minyan_completo",
+    optional: true,
+    body: {
+      pt: "✅ {{1}}, temos minyan! Confirmados para {{2}} às {{3}}.\n📍 {{4}}\n\nAté lá!",
+      en: "✅ {{1}}, we have a minyan! Confirmed for {{2}} at {{3}}.\n📍 {{4}}\n\nSee you there!",
+    },
+    example: { pt: ["Moshe", "domingo, 13 de dezembro", "07:30", "Beit Chabad"], en: ["Moshe", "Sunday, 13 December", "07:30", "Beit Chabad"] },
+  },
+  {
+    key: "welcome",
+    name: "minyan_boas_vindas",
+    optional: true,
+    body: {
+      pt: "Shalom {{1}}! Agora você está na lista de WhatsApp do minyan ({{2}}). Na véspera de cada minyan você vai receber uma mensagem perguntando se vem. 🙏",
+      en: "Shalom {{1}}! You're now on the WhatsApp list for the minyan at {{2}}. The evening before each minyan you'll get a message asking if you're coming. 🙏",
+    },
+    example: { pt: ["Moshe", "Beit Chabad"], en: ["Moshe", "Beit Chabad"] },
+  },
+];
+
+module.exports = { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES, META_BUTTONS, META_TEMPLATES };

@@ -10,7 +10,7 @@ import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import { $, $$, esc, initials, toast, ICONS } from "./common.js";
-import { TEMPLATES, OLD_DEFAULTS } from "./templates.js";
+import { TEMPLATES, OLD_DEFAULTS, META_TEMPLATES, META_BUTTONS } from "./templates.js";
 
 // Always admins, even without a document in /admins.
 // Keep in sync with OWNER_EMAILS in functions/index.js and firestore.rules.
@@ -735,56 +735,60 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 
 // ── WhatsApp (official WhatsApp Business API) ──
 
-// Template names: must match TEMPLATE_NAMES in functions/index.js.
-const TEMPLATE_NAMES = {
-  invite: "minyan_convite",
-  shabbat: "minyan_shabat_convite",
-  reminder: "minyan_alerta",
-  complete: "minyan_completo",
-  welcome: "minyan_boas_vindas",
+// Message templates (approved texts in Meta). Defined in templates.js, created from here.
+const TPL_STATUS = {
+  APPROVED: ["yes", "Approved"],
+  PENDING: ["wait", "Waiting for Meta"],
+  IN_APPEAL: ["wait", "In appeal"],
+  REJECTED: ["no", "Rejected"],
+  PAUSED: ["no", "Paused"],
+  DISABLED: ["no", "Disabled"],
+  MISSING: ["no", "Not created"],
+  ERROR: ["no", "Couldn't create"],
 };
+let tplState = null; // last answer of whatsappTemplates
 
-// What to type in WhatsApp Manager for each template. The {{n}} order must match
-// TEMPLATE_PARAMS in functions/lib/util.js.
-const CLOUD_GUIDE = {
-  pt: {
-    lang: "Portuguese (BR)",
-    yes: "Sim, eu vou",
-    no: "Não posso",
-    invite: "Shalom {{1}}! 👋\n\nVocê vem ao minyan amanhã, {{2}}, às *{{3}}*?\n📍 *{{4}}*\n\nToque em um botão abaixo 👇",
-    shabbat: "Confirmação de presença no minyan de Shabat.\n\n{{1}}, você vem?\n🌙 Sexta à noite, às *{{2}}*\n☀️ Sábado de manhã, às *{{3}}*\n📍 *{{4}}*\n\nResponda tocando em um botão abaixo.",
-    shabbatButtons: ["Sexta à noite", "Sábado de manhã", "Os dois", "Não posso"],
-    reminder: "🚨 {{1}}, falta só *{{2}}* para o minyan de {{3}} às {{4}}!\n📍 {{5}}\n\nVocê pode vir? Toque em um botão abaixo 👇",
-    complete: "✅ {{1}}, temos minyan! Confirmados para {{2}} às {{3}}.\n📍 {{4}}\n\nAté lá!",
-    welcome: "Shalom {{1}}! Agora você está na lista de WhatsApp do minyan ({{2}}). Na véspera de cada minyan você vai receber uma mensagem perguntando se vem. 🙏",
-  },
-  en: {
-    lang: "English",
-    yes: "Yes, I'm coming",
-    no: "No, I can't",
-    invite: "Shalom {{1}}! 👋\n\nAre you coming to the minyan tomorrow, {{2}} at *{{3}}*?\n📍 *{{4}}*\n\nTap a button below 👇",
-    shabbat: "RSVP for the Shabbat minyan.\n\n{{1}}, are you coming?\n🌙 Friday night at *{{2}}*\n☀️ Shabbat morning at *{{3}}*\n📍 *{{4}}*\n\nReply by tapping a button below.",
-    shabbatButtons: ["Friday night", "Shabbat morning", "Both", "Can't come"],
-    reminder: "🚨 {{1}}, we are only *{{2}}* short for the minyan on {{3}} at {{4}}!\n📍 {{5}}\n\nCan you make it? Tap a button below 👇",
-    complete: "✅ {{1}}, we have a minyan! Confirmed for {{2}} at {{3}}.\n📍 {{4}}\n\nSee you there!",
-    welcome: "Shalom {{1}}! You're now on the WhatsApp list for the minyan at {{2}}. The evening before each minyan you'll get a message asking if you're coming. 🙏",
-  },
-};
 function renderCloudGuide() {
-  const g = CLOUD_GUIDE[$("#languageSelect").value] || CLOUD_GUIDE.en;
-  const item = (name, body, buttons, optional) => `<li><strong>${name}</strong>${optional ? " (optional)" : ""}
-    · Category <strong>Utility</strong> · Language <strong>${g.lang}</strong>
-    <pre>${esc(body)}</pre>${buttons ? `Buttons: <strong>Quick reply</strong> ${(Array.isArray(buttons) ? buttons : [g.yes, g.no]).map((b) => `“${esc(b)}”`).join(", ")}, in this order.` : ""}</li>`;
-  $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved. In Meta: <strong>WhatsApp Manager → Message templates → Create template</strong>. Use these names and texts exactly, submit, and wait for approval (usually minutes). When Meta asks for sample values, type anything, e.g. Moshe, domingo, 07:30, Beit Chabad. If you change the message language, create them again in that language.</p>
-    <ol>
-      ${item(TEMPLATE_NAMES.invite, g.invite, true)}
-      ${item(TEMPLATE_NAMES.shabbat, g.shabbat, g.shabbatButtons)}
-      ${item(TEMPLATE_NAMES.reminder, g.reminder, true)}
-      ${item(TEMPLATE_NAMES.complete, g.complete, false, true)}
-      ${item(TEMPLATE_NAMES.welcome, g.welcome, false, true)}
-    </ol>`;
+  const lang = $("#languageSelect").value === "pt" ? "pt" : "en";
+  const rows = tplState && !tplState.error ? Object.fromEntries(tplState.templates.map((t) => [t.name, t])) : {};
+  const missing = tplState && !tplState.error && tplState.templates.some((t) => t.status === "MISSING" || t.status === "ERROR");
+  const item = (t) => {
+    const r = rows[t.name];
+    const [cls, label] = r ? TPL_STATUS[r.status] || ["", r.status] : ["", ""];
+    const note = r && (r.error || r.reason) ? `<div class="small" style="color:var(--no)">${esc(r.error || r.reason)}</div>` : "";
+    const cat = r && r.category && r.category !== "UTILITY" ? ` <span class="badge no">Category: ${esc(r.category)}</span>` : "";
+    const btns = t.buttons ? `<div class="small muted">Buttons: ${META_BUTTONS[t.buttons][lang].map((b) => `“${esc(b)}”`).join(", ")}</div>` : "";
+    return `<li><strong>${t.name}</strong>${t.optional ? " (optional)" : ""}
+      ${label ? `<span class="badge ${cls}"><span class="dot"></span>${label}</span>` : ""}${cat}${note}
+      <details><summary class="small muted">Text</summary><pre>${esc(t.body[lang])}</pre>${btns}</details></li>`;
+  };
+  $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved (a “template”). The site creates them for you in your number's account, in the message language, and Meta usually approves them within minutes.</p>
+    ${tplState && tplState.error ? `<p class="small" style="color:var(--no)">${esc(tplState.error)}</p>` : ""}
+    <div class="row" style="margin:8px 0">
+      <button type="button" class="btn${missing ? " primary" : ""}" id="tplCreateBtn">Create missing templates</button>
+      <button type="button" class="btn" id="tplCheckBtn">Refresh</button>
+    </div>
+    <ol>${META_TEMPLATES.map(item).join("")}</ol>`;
+  $("#tplCreateBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
+    if ($("#languageSelect").value !== state.settings.language) await saveSettings();
+    tplState = await call("whatsappTemplates", { create: true });
+    renderCloudGuide();
+    if (tplState.error) return toast(tplState.error, true);
+    const made = tplState.templates.filter((t) => t.created).length;
+    const failed = tplState.templates.filter((t) => t.status === "ERROR").length;
+    toast(made ? `${made} template${made === 1 ? "" : "s"} sent to Meta for approval${failed ? `, ${failed} failed` : ""}` : failed ? `${failed} failed` : "All templates already exist", failed > 0);
+  });
+  $("#tplCheckBtn").onclick = (e) => withBusy(e.currentTarget, loadTemplates);
 }
-$("#languageSelect").addEventListener("change", renderCloudGuide);
+async function loadTemplates() {
+  try {
+    tplState = await call("whatsappTemplates", {});
+  } catch (err) {
+    tplState = { error: err.message };
+  }
+  renderCloudGuide();
+}
+$("#languageSelect").addEventListener("change", () => { tplState = null; renderCloudGuide(); });
 
 $("#settingsForm").addEventListener("click", (e) => {
   const b = e.target.closest("[data-copyfield]");
@@ -814,6 +818,7 @@ async function checkWhatsApp() {
   } catch (err) {
     renderWa({ state: "error", error: err.message });
   }
+  if (state.wa && state.wa.state === "open") loadTemplates();
 }
 $("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   await checkWhatsApp();

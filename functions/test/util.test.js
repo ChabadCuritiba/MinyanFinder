@@ -133,7 +133,7 @@ test("dashboard copy of the templates is identical to the server copy", () => {
   const path = require("path");
   const src = fs.readFileSync(path.join(__dirname, "../../public/js/templates.js"), "utf8")
     .replace(/^export const /gm, "const ");
-  const client = new Function(`${src}; return { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES };`)();
+  const client = new Function(`${src}; return { TEMPLATES, OLD_DEFAULTS, ANSWER, REPLY_HINT, LOCALES, META_BUTTONS, META_TEMPLATES };`)();
   const server = require("../lib/templates");
   assert.deepStrictEqual(client, { ...server });
 });
@@ -190,4 +190,17 @@ test("Shabbat minyanim: Friday night and Shabbat morning", () => {
   assert.deepStrictEqual(U.parsePayload("both:2026-12-12"), { answer: "both", date: "2026-12-12" });
   assert.deepStrictEqual(U.SHABBAT_ANSWERS.night, { night: "yes", day: "no" });
   assert.deepStrictEqual(U.templateParams("shabbat", { name: "M", nightTime: "19:30", dayTime: "10:00", shul: "S" }), ["M", "19:30", "10:00", "S"]);
+});
+
+test("Meta template definitions match the parameters the server sends", () => {
+  const { META_TEMPLATES, META_BUTTONS } = require("../lib/templates");
+  for (const t of META_TEMPLATES) {
+    const n = U.TEMPLATE_PARAMS[t.key].length;
+    for (const lang of ["pt", "en"]) {
+      const vars = t.body[lang].match(/\{\{\d+\}\}/g);
+      assert.strictEqual(vars.length, n, `${t.name} ${lang}`);
+      assert.strictEqual(t.example[lang].length, n, `${t.name} ${lang} example`);
+      if (t.buttons) for (const b of META_BUTTONS[t.buttons][lang]) assert.ok(b.length <= 25, b);
+    }
+  }
 });

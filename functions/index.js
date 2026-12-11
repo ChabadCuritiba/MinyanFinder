@@ -9,6 +9,7 @@ const crypto = require("crypto");
 
 const U = require("./lib/util");
 const cloud = require("./lib/cloud");
+const { META_TEMPLATES, META_BUTTONS } = require("./lib/templates");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -382,6 +383,37 @@ exports.whatsappStatus = onCall({ secrets }, async (req) => {
   } catch (err) {
     return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
   }
+});
+
+/**
+ * The message templates in Meta for the current language, and (with create: true) submit
+ * the missing ones for approval. Returns { templates: [{ key, name, optional, status, category }] }.
+ */
+exports.whatsappTemplates = onCall({ secrets, timeoutSeconds: 120 }, async (req) => {
+  await requireAdmin(req);
+  const s = await getSettings();
+  const c = wa(s);
+  if (!cloud.isConfigured(c)) return { error: "WhatsApp isn't set up yet." };
+  const langKey = s.language === "pt" ? "pt" : "en";
+  const waba = await cloud.findWaba(c);
+  if (waba.error) return { error: waba.error };
+  const list = await cloud.listTemplates(c, waba.id);
+  if (list.error) return { error: list.error };
+  const out = [];
+  for (const def of META_TEMPLATES) {
+    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
+    let row = { key: def.key, name: def.name, optional: !!def.optional };
+    if (have) {
+      row = { ...row, status: have.status, category: have.category, reason: have.rejected_reason || null };
+    } else if (req.data && req.data.create) {
+      const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+      row = r.ok ? { ...row, status: r.status, category: r.category, created: true } : { ...row, status: "ERROR", error: r.error };
+    } else {
+      row.status = "MISSING";
+    }
+    out.push(row);
+  }
+  return { templates: out, lang: c.lang };
 });
 
 // ───────────────────────── public HTTP API (/api/*) ─────────────────────────

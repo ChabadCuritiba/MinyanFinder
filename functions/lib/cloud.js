@@ -146,4 +146,61 @@ function parseWebhook(body) {
   return out;
 }
 
-module.exports = { config, isConfigured, sendText, sendTemplate, getState, parseWebhook };
+/**
+ * The WhatsApp Business Account (WABA) that owns our phone number. Templates live there.
+ * Found from the token's own permissions (debug_token), so nothing extra has to be configured.
+ */
+async function findWaba(c) {
+  const r = await call(c, "GET", `/debug_token?input_token=${encodeURIComponent(c.token)}`);
+  if (!r.ok) return { error: errorText(r) };
+  const scopes = (r.data.data && r.data.data.granular_scopes) || [];
+  const ids = [...new Set(scopes
+    .filter((x) => x.scope === "whatsapp_business_management" || x.scope === "whatsapp_business_messaging")
+    .flatMap((x) => x.target_ids || []))];
+  for (const id of ids) {
+    const p = await call(c, "GET", `/${id}/phone_numbers?fields=id`);
+    if (p.ok && (p.data.data || []).some((n) => n.id === c.phoneNumberId)) return { id };
+  }
+  return {
+    error: ids.length
+      ? "None of the WhatsApp accounts this token can manage has the configured phone number."
+      : "The token doesn't have the whatsapp_business_management permission, so templates can't be managed from here.",
+  };
+}
+
+/** Templates in the account: [{ name, language, status, category }]. */
+async function listTemplates(c, wabaId) {
+  const out = [];
+  let path = `/${wabaId}/message_templates?fields=name,language,status,category,rejected_reason&limit=100`;
+  for (let i = 0; path && i < 10; i++) {
+    const r = await call(c, "GET", path);
+    if (!r.ok) return { error: errorText(r) };
+    out.push(...(r.data.data || []));
+    const next = r.data.paging && r.data.paging.next;
+    path = next ? next.replace(/^https?:\/\/[^/]+\/v[\d.]+/, "") : null;
+  }
+  return { templates: out };
+}
+
+/** Submit a template for approval. `def` is one of META_TEMPLATES (lib/templates.js). */
+async function createTemplate(c, wabaId, def, langKey, buttons) {
+  const components = [{
+    type: "BODY",
+    text: def.body[langKey],
+    example: { body_text: [def.example[langKey]] },
+  }];
+  if (buttons && buttons.length) {
+    components.push({ type: "BUTTONS", buttons: buttons.map((text) => ({ type: "QUICK_REPLY", text })) });
+  }
+  const r = await call(c, "POST", `/${wabaId}/message_templates`, {
+    name: def.name,
+    language: langKey === "pt" ? "pt_BR" : "en",
+    category: "UTILITY",
+    components,
+  });
+  if (r.ok) return { ok: true, status: r.data.status || "PENDING", category: r.data.category || "UTILITY" };
+  const e = (r.data && r.data.error) || {};
+  return { ok: false, error: e.error_user_msg || errorText(r) };
+}
+
+module.exports = { config, isConfigured, sendText, sendTemplate, getState, parseWebhook, findWaba, listTemplates, createTemplate };
