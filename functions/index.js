@@ -248,6 +248,52 @@ async function sendComplete(date, s) {
   return sendBatch("complete", date, targets, s.completeTemplate, s);
 }
 
+// ───────────────────────── Message templates in Meta ─────────────────────────
+
+/**
+ * Runs every 10 minutes (from tick): creates any missing template in Meta for the current
+ * message language, and remembers which are approved (system/templates). Nothing to click.
+ */
+async function syncTemplates(s) {
+  const c = wa(s);
+  if (!cloud.isConfigured(c)) return;
+  const ref = db.doc("system/templates");
+  let waba = await cloud.findWaba(c, s.wabaId);
+  if (waba.error && s.wabaId) waba = await cloud.findWaba(c);
+  if (waba.error) {
+    logger.warn(`templates: ${waba.error}`);
+    return ref.set({ error: waba.error, checkedAt: Timestamp.now() }, { merge: true });
+  }
+  if (waba.id !== s.wabaId) await db.doc("settings/main").set({ wabaId: waba.id }, { merge: true });
+  const list = await cloud.listTemplates(c, waba.id);
+  if (list.error) return ref.set({ error: list.error, checkedAt: Timestamp.now() }, { merge: true });
+  const langKey = s.language === "pt" ? "pt" : "en";
+  const status = {};
+  for (const def of META_TEMPLATES) {
+    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
+    if (have) {
+      status[def.key] = have.status;
+      continue;
+    }
+    const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+    status[def.key] = r.ok ? r.status : "ERROR";
+    if (r.ok) logger.info(`templates: submitted ${def.name} (${c.lang}) to Meta`);
+    else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
+  }
+  await ref.set({ lang: c.lang, status, error: null, checkedAt: Timestamp.now() });
+}
+
+/** False while Meta hasn't approved the template for this kind of message yet. */
+async function templateReady(kind, s) {
+  const snap = await db.doc("system/templates").get();
+  const d = snap.exists ? snap.data() : null;
+  if (!d || !d.status) return true; // never checked: just try
+  if (d.lang !== (s.language === "pt" ? "pt_BR" : "en")) return false; // language changed, being created
+  return !d.status[kind] || d.status[kind] === "APPROVED";
+}
+
+const NOT_APPROVED = "Meta hasn't approved this WhatsApp message yet.";
+
 /** Send the "only N missing" alert and the "minyan complete" message when due. */
 async function runAutoMessages(date, s, now) {
   if (s.paused || U.isShabbatQuiet(now, s)) return;
@@ -259,7 +305,10 @@ async function runAutoMessages(date, s, now) {
 
   const due = U.dueAutoMessages(ev, s);
   if (due.complete && (await claim(ref, "completeSentAt"))) await sendComplete(date, s);
-  if (due.reminder && (await claim(ref, "reminderSentAt"))) await sendReminder(date, s);
+  // Waits (unclaimed) until Meta approves the alert template; the next run sends it.
+  if (due.reminder && (await templateReady("reminder", s)) && (await claim(ref, "reminderSentAt"))) {
+    await sendReminder(date, s);
+  }
 }
 
 // Always admins, even without a document in /admins (keep in sync with firestore.rules and public/js/app.js).
@@ -288,6 +337,8 @@ exports.tick = onSchedule(
   { schedule: "every 10 minutes", timeZone: "America/Sao_Paulo", retryCount: 0, timeoutSeconds: 540, secrets },
   async () => {
     const s = await getSettings();
+    // Keep the message templates in Meta up to date (creates missing ones, notes approvals).
+    await syncTemplates(s).catch((err) => logger.warn(`templates: ${err.message}`));
     if (s.paused) return;
     const now = U.nowIn(s.timezone);
     const tomorrow = U.addDays(now.date, 1);
@@ -299,7 +350,9 @@ exports.tick = onSchedule(
       s.autoInvites &&
       s.minyanDays[U.weekdayOf(tomorrow)] &&
       now.time >= inviteTime &&
-      !U.isShabbatQuiet(now, s)
+      !U.isShabbatQuiet(now, s) &&
+      // Not approved yet: try again in 10 minutes, so they go out as soon as Meta approves.
+      (await templateReady(U.weekdayOf(tomorrow) === 6 ? "shabbat" : "invite", s))
     ) {
       // Tomorrow is Saturday: this sends the Shabbat message (Friday night + Shabbat morning).
       const ref = await ensureEvent(tomorrow, s);
@@ -343,13 +396,22 @@ exports.onResponseWrite = onDocumentWritten(
 exports.sendInvitesNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
   await requireAdmin(req);
   const date = requireDate(req.data && req.data.date);
-  return sendInvites(date, await getSettings());
+  const s = await getSettings();
+  if (!(await templateReady(U.isShabbatEvent(date) ? "shabbat" : "invite", s))) {
+    const day = U.isShabbatEvent(date) ? U.shabbatPair(date).day : date;
+    const auto = s.autoInvites && s.minyanDays[U.weekdayOf(day)] && day === U.addDays(U.nowIn(s.timezone).date, 1);
+    throw new HttpsError("failed-precondition", auto
+      ? `${NOT_APPROVED} The invitations go out by themselves as soon as it is (checked every 10 minutes).`
+      : `${NOT_APPROVED} Try again in a little while.`);
+  }
+  return sendInvites(date, s);
 });
 
 exports.sendAlertNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
   await requireAdmin(req);
   const date = requireDate(req.data && req.data.date);
   const s = await getSettings();
+  if (!(await templateReady("reminder", s))) throw new HttpsError("failed-precondition", `${NOT_APPROVED} Try again in a little while.`);
   const result = await sendReminder(date, s);
   await db.doc(`events/${date}`).set({ reminderSentAt: Timestamp.now() }, { merge: true });
   return result;
@@ -383,37 +445,6 @@ exports.whatsappStatus = onCall({ secrets }, async (req) => {
   } catch (err) {
     return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
   }
-});
-
-/**
- * The message templates in Meta for the current language, and (with create: true) submit
- * the missing ones for approval. Returns { templates: [{ key, name, optional, status, category }] }.
- */
-exports.whatsappTemplates = onCall({ secrets, timeoutSeconds: 120 }, async (req) => {
-  await requireAdmin(req);
-  const s = await getSettings();
-  const c = wa(s);
-  if (!cloud.isConfigured(c)) return { error: "WhatsApp isn't set up yet." };
-  const langKey = s.language === "pt" ? "pt" : "en";
-  const waba = await cloud.findWaba(c, s.wabaId);
-  if (waba.error) return { error: waba.error, needId: !!waba.needId };
-  const list = await cloud.listTemplates(c, waba.id);
-  if (list.error) return { error: list.error };
-  const out = [];
-  for (const def of META_TEMPLATES) {
-    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
-    let row = { key: def.key, name: def.name, optional: !!def.optional };
-    if (have) {
-      row = { ...row, status: have.status, category: have.category, reason: have.rejected_reason || null };
-    } else if (req.data && req.data.create) {
-      const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-      row = r.ok ? { ...row, status: r.status, category: r.category, created: true } : { ...row, status: "ERROR", error: r.error };
-    } else {
-      row.status = "MISSING";
-    }
-    out.push(row);
-  }
-  return { templates: out, lang: c.lang };
 });
 
 // ───────────────────────── public HTTP API (/api/*) ─────────────────────────

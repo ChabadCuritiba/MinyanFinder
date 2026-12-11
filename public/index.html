@@ -180,19 +180,7 @@
               <div class="wa-status">
                 <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
                 <div class="row"><button type="button" class="btn" id="waCheckBtn">Check connection</button></div>
-                <div class="stack" id="cloudHook" hidden>
-                  <p class="small muted">For replies: in Meta → WhatsApp → <strong>Configuration → Webhook</strong> → Edit, paste these two values, click <strong>Verify and save</strong>, then subscribe to <strong>messages</strong>. Only needed once.</p>
-                  <div class="field"><label>Callback URL</label><div class="row nowrap"><input type="text" id="cloudHookUrl" readonly><button type="button" class="btn" data-copyfield="#cloudHookUrl">Copy</button></div></div>
-                  <div class="field"><label>Verify token</label><div class="row nowrap"><input type="text" id="cloudHookToken" readonly><button type="button" class="btn" data-copyfield="#cloudHookToken">Copy</button></div></div>
-                </div>
               </div>
-              <details class="tpl-guide" open>
-                <summary>Message templates</summary>
-                <div id="cloudGuide"></div>
-                <div class="field" id="wabaField" hidden><label>WhatsApp Business Account ID</label>
-                  <div class="row nowrap"><input type="text" inputmode="numeric" data-s="wabaId" placeholder="e.g. 123456789012345"><button type="button" class="btn" id="wabaSaveBtn">Save &amp; check</button></div>
-                  <span class="hint">Only if the templates can't be found automatically. In Meta: developers.facebook.com → your app → WhatsApp → API Setup, under the phone number.</span></div>
-              </details>
               <div class="field"><label>Reply when someone answers YES</label><textarea data-s="ackYesTemplate" rows="2"></textarea><div class="placeholders" data-for="ackYesTemplate"></div></div>
               <div class="field"><label>Reply when someone answers NO</label><textarea data-s="ackNoTemplate" rows="2"></textarea><div class="placeholders" data-for="ackNoTemplate"></div></div>
             </div>
@@ -235,7 +223,6 @@
                 <div class="field"><label>Send at</label><input type="time" data-s="inviteTime"><span class="hint">The evening before the minyan.</span></div>
                 <div class="field"><label>On Fridays send at</label><input type="time" data-s="fridayInviteTime"><span class="hint">Invitations for the Shabbat minyan go out Friday at this time, with the Shabbat Shalom message.</span></div>
               </div>
-              <span class="hint">The text is the <strong>minyan_convite</strong> template in Meta (see WhatsApp → Message templates).</span>
             </div>
           </div>
 

@@ -10,7 +10,7 @@ import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import { $, $$, esc, initials, toast, ICONS } from "./common.js";
-import { TEMPLATES, OLD_DEFAULTS, META_TEMPLATES, META_BUTTONS } from "./templates.js";
+import { TEMPLATES, OLD_DEFAULTS } from "./templates.js";
 
 // Always admins, even without a document in /admins.
 // Keep in sync with OWNER_EMAILS in functions/index.js and firestore.rules.
@@ -24,7 +24,6 @@ const DEFAULTS = {
   minyanName: "Minyan",
   language: "en",
   minyanTime: "07:00",
-  wabaId: "",
   shabbatNightTime: "19:30",
   shabbatDayTime: "10:00",
   required: 10,
@@ -676,7 +675,6 @@ function fillSettingsForm() {
   });
   days = Array.isArray(s.minyanDays) && s.minyanDays.length === 7 ? [...s.minyanDays] : [...DEFAULTS.minyanDays];
   renderDays();
-  renderCloudGuide();
 }
 
 $("#settingsForm").onsubmit = (e) => e.preventDefault();
@@ -736,71 +734,7 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 
 // ── WhatsApp (official WhatsApp Business API) ──
 
-// Message templates (approved texts in Meta). Defined in templates.js, created from here.
-const TPL_STATUS = {
-  APPROVED: ["yes", "Approved"],
-  PENDING: ["wait", "Waiting for Meta"],
-  IN_APPEAL: ["wait", "In appeal"],
-  REJECTED: ["no", "Rejected"],
-  PAUSED: ["no", "Paused"],
-  DISABLED: ["no", "Disabled"],
-  MISSING: ["no", "Not created"],
-  ERROR: ["no", "Couldn't create"],
-};
-let tplState = null; // last answer of whatsappTemplates
 
-function renderCloudGuide() {
-  const lang = $("#languageSelect").value === "pt" ? "pt" : "en";
-  const rows = tplState && !tplState.error ? Object.fromEntries(tplState.templates.map((t) => [t.name, t])) : {};
-  const missing = tplState && !tplState.error && tplState.templates.some((t) => t.status === "MISSING" || t.status === "ERROR");
-  const item = (t) => {
-    const r = rows[t.name];
-    const [cls, label] = r ? TPL_STATUS[r.status] || ["", r.status] : ["", ""];
-    const note = r && (r.error || r.reason) ? `<div class="small" style="color:var(--no)">${esc(r.error || r.reason)}</div>` : "";
-    const cat = r && r.category && r.category !== "UTILITY" ? ` <span class="badge no">Category: ${esc(r.category)}</span>` : "";
-    const btns = t.buttons ? `<div class="small muted">Buttons: ${META_BUTTONS[t.buttons][lang].map((b) => `“${esc(b)}”`).join(", ")}</div>` : "";
-    return `<li><strong>${t.name}</strong>${t.optional ? " (optional)" : ""}
-      ${label ? `<span class="badge ${cls}"><span class="dot"></span>${label}</span>` : ""}${cat}${note}
-      <details><summary class="small muted">Text</summary><pre>${esc(t.body[lang])}</pre>${btns}</details></li>`;
-  };
-  $("#cloudGuide").innerHTML = `<p class="small muted" style="margin-top:8px">WhatsApp only lets a business start a chat with a text Meta approved (a “template”). The site creates them for you in your number's account, in the message language, and Meta usually approves them within minutes.</p>
-    ${tplState && tplState.error ? `<p class="small" style="color:var(--no)">${esc(tplState.error)}</p>` : ""}
-    <div class="row" style="margin:8px 0">
-      <button type="button" class="btn${missing ? " primary" : ""}" id="tplCreateBtn">Create missing templates</button>
-      <button type="button" class="btn" id="tplCheckBtn">Refresh</button>
-    </div>
-    <ol>${META_TEMPLATES.map(item).join("")}</ol>`;
-  $("#tplCreateBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
-    if ($("#languageSelect").value !== state.settings.language) await saveSettings();
-    tplState = await call("whatsappTemplates", { create: true });
-    renderCloudGuide();
-    if (tplState.error) return toast(tplState.error, true);
-    const made = tplState.templates.filter((t) => t.created).length;
-    const failed = tplState.templates.filter((t) => t.status === "ERROR").length;
-    toast(made ? `${made} template${made === 1 ? "" : "s"} sent to Meta for approval${failed ? `, ${failed} failed` : ""}` : failed ? `${failed} failed` : "All templates already exist", failed > 0);
-  });
-  $("#tplCheckBtn").onclick = (e) => withBusy(e.currentTarget, loadTemplates);
-  $("#wabaField").hidden = !(state.settings.wabaId || (tplState && tplState.needId));
-}
-$("#wabaSaveBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
-  await saveSettings();
-  await loadTemplates();
-  if (tplState && !tplState.error) toast("Found your WhatsApp account");
-});
-async function loadTemplates() {
-  try {
-    tplState = await call("whatsappTemplates", {});
-  } catch (err) {
-    tplState = { error: err.message };
-  }
-  renderCloudGuide();
-}
-$("#languageSelect").addEventListener("change", () => { tplState = null; renderCloudGuide(); });
-
-$("#settingsForm").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-copyfield]");
-  if (b) copy($(b.dataset.copyfield).value, "Copied");
-});
 
 function renderWa(st) {
   state.wa = st;
@@ -812,11 +746,6 @@ function renderWa(st) {
     : st.error || (st.state === "not_configured"
       ? "Run firebase deploy and enter the access token and phone number ID when asked."
       : "");
-  if (st.webhook) {
-    $("#cloudHook").hidden = false;
-    $("#cloudHookUrl").value = st.webhook.url;
-    $("#cloudHookToken").value = st.webhook.verifyToken;
-  }
   renderOverview();
 }
 async function checkWhatsApp() {
@@ -825,7 +754,6 @@ async function checkWhatsApp() {
   } catch (err) {
     renderWa({ state: "error", error: err.message });
   }
-  if (state.wa && state.wa.state === "open") loadTemplates();
 }
 $("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
   await checkWhatsApp();
