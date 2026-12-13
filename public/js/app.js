@@ -628,10 +628,10 @@ function renderLogs() {
     return `<div class="log-item">
       <span class="badge ${cls}">${esc(label)}</span>
       <div style="flex:1;min-width:0">
-        <div><strong>${esc(l.name)}</strong>${l.date ? ` <span class="muted small">· for ${esc(fmtDate(l.date))}</span>` : ""}</div>
+        <div><strong>${esc(l.name)}</strong>${l.date ? ` <span class="muted small">· for ${esc(fmtEvent(l.date))}</span>` : ""}</div>
         ${l.ok ? "" : `<div class="err">${esc(l.error || "Failed")}</div>`}
       </div>
-      <span class="badge ${l.ok ? "yes" : "no"}">${l.ok ? "Sent" : "Failed"}</span>
+      <span class="badge ${l.ok ? (l.delivery ? "yes" : "accent") : "no"}" title="${l.ok && !l.delivery ? "Accepted by WhatsApp, not confirmed delivered yet" : ""}">${!l.ok ? "Failed" : l.delivery === "read" ? "Read" : l.delivery === "delivered" ? "Delivered" : "Sent"}</span>
       <span class="when">${esc(fmtTs(l.at))}</span>
     </div>`;
   }).join("");

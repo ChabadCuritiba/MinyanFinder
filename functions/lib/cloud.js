@@ -67,7 +67,7 @@ async function send(c, phone, payload) {
       to,
       ...payload,
     });
-    if (r.ok) return { ok: true };
+    if (r.ok) return { ok: true, id: (r.data.messages && r.data.messages[0] && r.data.messages[0].id) || null };
     return { ok: false, error: errorText(r), code: (r.data && r.data.error && r.data.error.code) || null };
   } catch (err) {
     return { ok: false, error: String(err.message || err).slice(0, 240) };
@@ -226,4 +226,47 @@ async function createTemplate(c, wabaId, def, langKey, buttons) {
   return { ok: false, error: e.error_user_msg || errorText(r) };
 }
 
-module.exports = { config, isConfigured, sendText, sendTemplate, getState, parseWebhook, findWaba, listTemplates, createTemplate };
+/**
+ * Delivery reports Meta sends to the webhook after a message was accepted:
+ * [{ id, status: "sent" | "delivered" | "read" | "failed", error? }].
+ */
+function parseStatuses(body) {
+  const out = [];
+  for (const entry of (body && body.entry) || []) {
+    for (const change of entry.changes || []) {
+      for (const st of (change.value && change.value.statuses) || []) {
+        const e = (st.errors && st.errors[0]) || null;
+        out.push({ id: String(st.id || ""), status: String(st.status || ""), error: e ? deliveryError(e) : null, code: e ? e.code : null });
+      }
+    }
+  }
+  return out;
+}
+
+/** Why Meta didn't deliver a message, in words an admin can act on. */
+function deliveryError(e) {
+  const details = (e.error_data && e.error_data.details) || e.message || e.title || "";
+  switch (e.code) {
+    case 131042:
+      return "Meta couldn't charge for this message: add a payment method (WhatsApp Manager → Settings → Payment methods, or business.facebook.com/billing_hub).";
+    case 131049:
+      return "Meta held this message back to protect engagement (it limits how many similar messages one person gets). It isn't a problem with the number.";
+    case 131026:
+      return "Couldn't be delivered: this number may not have WhatsApp, or hasn't accepted WhatsApp's latest terms.";
+    case 131031:
+      return "The WhatsApp account is restricted or locked by Meta (see Business Support Home).";
+    case 131047:
+      return "More than 24 hours since this person last wrote to the minyan number.";
+    case 131056:
+      return "Too many messages to this person in a short time; try again later.";
+    case 132015:
+    case 132016:
+      return "Meta paused or disabled this template because of low quality.";
+    case 130472:
+      return "Meta didn't deliver it because the person is part of a Meta experiment. Nothing to fix.";
+    default:
+      return `Not delivered (${e.code || "?"}): ${details}`.slice(0, 300);
+  }
+}
+
+module.exports = { parseStatuses, config, isConfigured, sendText, sendTemplate, getState, parseWebhook, findWaba, listTemplates, createTemplate };

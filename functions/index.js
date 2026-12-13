@@ -179,6 +179,7 @@ async function sendBatch(type, date, members, template, s) {
       name: m.name || "",
       ok: r.ok,
       error: r.error || null,
+      wamid: r.id || null,
     });
     await sleep(100);
   }
@@ -208,7 +209,7 @@ async function sendShabbatInvites(anyId, s) {
     r.ok ? sent++ : failed++;
     await db.collection("logs").add({
       at: FieldValue.serverTimestamp(), type: "invite", date: pair.day,
-      memberId: m.id, name: m.name || "", ok: r.ok, error: r.error || null,
+      memberId: m.id, name: m.name || "", ok: r.ok, error: r.error || null, wamid: r.id || null,
     });
     await sleep(100);
   }
@@ -454,7 +455,7 @@ exports.sendTestMessage = onCall({ secrets }, async (req) => {
   const r = await sendMessage(m, text, s, "welcome", vars);
   await db.collection("logs").add({
     at: FieldValue.serverTimestamp(), type: "test", date: null,
-    memberId: id, name: m.name || "", ok: r.ok, error: r.error || null,
+    memberId: id, name: m.name || "", ok: r.ok, error: r.error || null, wamid: r.id || null,
   });
   return r;
 });
@@ -710,6 +711,16 @@ async function handleCloud(req, res) {
   }
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   if (!s.webhookSecret || req.query.key !== s.webhookSecret) return res.status(403).json({ error: "Forbidden" });
+
+  // Delivery reports: Meta accepted a message earlier; now it says whether it arrived.
+  for (const st of cloud.parseStatuses(req.body || {})) {
+    if (!st.id || !["delivered", "read", "failed"].includes(st.status)) continue;
+    const q = await db.collection("logs").where("wamid", "==", st.id).limit(1).get();
+    if (q.empty) continue;
+    const ref = q.docs[0].ref;
+    if (st.status === "failed") await ref.update({ ok: false, delivery: "failed", error: st.error });
+    else if (q.docs[0].get("delivery") !== "read") await ref.update({ delivery: st.status });
+  }
 
   const msgs = cloud.parseWebhook(req.body || {});
   if (msgs.length) await db.doc("settings/main").set({ cloudLastIncomingAt: Timestamp.now() }, { merge: true });
