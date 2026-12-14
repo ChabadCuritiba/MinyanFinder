@@ -49,12 +49,7 @@ function errorText(r) {
       return "This number isn't on the test recipient list. Add it in Meta (API Setup → To), or use a real business number.";
     case 131026:
       return "Message couldn't be delivered. This number may not have WhatsApp.";
-    case 131031:
-      return "Meta has restricted the WhatsApp account. Nothing can be sent until the business is verified (Business Support Home).";
     default:
-      if (/API access blocked/i.test(e.message || "")) {
-        return "Meta has restricted the WhatsApp account (API access blocked). Nothing can be sent until the business is verified (Business Support Home).";
-      }
       return `HTTP ${r.status}: ${e.message || JSON.stringify(r.data).slice(0, 200)}${details ? ` (${details})` : ""}`.slice(0, 300);
   }
 }
