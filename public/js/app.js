@@ -330,7 +330,7 @@ function renderPaused() {
   $("#pausedBanner").hidden = !hq && !own;
   $("#pausedBanner").classList.toggle("soft", !hq);
   $("#pausedText").textContent = hq
-    ? "This organization is paused. No WhatsApp messages are sent, not even when you press Send."
+    ? "This organization is paused. No WhatsApp messages are sent."
     : "Automatic messages are paused (Settings → Pause). You can still send manually.";
 }
 
