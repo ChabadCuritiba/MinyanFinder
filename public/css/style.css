@@ -1,44 +1,47 @@
 :root {
-  --bg: #f5f6f8;
+  --bg: #fafaf9;
   --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --border: #e6e8ec;
-  --text: #0e1420;
-  --muted: #667085;
-  --faint: #98a2b3;
-  --accent: #2b59e8;
-  --accent-soft: #eaf0ff;
+  --surface-2: #f5f5f4;
+  --border: #e7e5e4;
+  --text: #0c0a09;
+  --muted: #57534e;
+  --faint: #a8a29e;
+  --accent: #0c0a09;
+  --accent-soft: #f0efed;
   --accent-text: #ffffff;
-  --yes: #12a150;
-  --yes-soft: #e7f7ee;
-  --no: #e5484d;
-  --no-soft: #fdecec;
-  --wait: #c27c0e;
-  --wait-soft: #fdf4e3;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 16px rgba(16, 24, 40, .05);
-  --radius: 16px;
+  --yes: #15803d;
+  --yes-soft: #ecf6ef;
+  --no: #c2410c;
+  --no-soft: #fbefe8;
+  --wait: #a16207;
+  --wait-soft: #f8f2e3;
+  --shadow: none;
+  --radius: 14px;
   --radius-sm: 10px;
+  --font-display: "Inter Tight", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0d12;
-    --surface: #13161d;
-    --surface-2: #181c24;
-    --border: #252a35;
-    --text: #eef1f6;
-    --muted: #98a2b3;
-    --faint: #667085;
-    --accent: #5b82ff;
-    --accent-soft: #1a2445;
-    --yes: #3ccf7c;
-    --yes-soft: #13281d;
-    --no: #ff6b6f;
-    --no-soft: #2d1719;
-    --wait: #f0b54a;
-    --wait-soft: #2b2212;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+    --bg: #0c0a09;
+    --surface: #141211;
+    --surface-2: #1c1917;
+    --border: #292524;
+    --text: #fafaf9;
+    --muted: #a8a29e;
+    --faint: #78716c;
+    --accent: #fafaf9;
+    --accent-soft: #1c1917;
+    --accent-text: #0c0a09;
+    --yes: #4ade80;
+    --yes-soft: #12261a;
+    --no: #fb923c;
+    --no-soft: #2a1810;
+    --wait: #facc15;
+    --wait-soft: #262010;
+    --shadow: none;
     color-scheme: dark;
   }
 }
@@ -351,3 +354,60 @@ dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; mar
 .row.nowrap input { flex: 1; min-width: 0; }
 .badge-alert { height: auto; min-height: 26px; white-space: normal; text-align: left; line-height: 1.35; padding-top: 4px; padding-bottom: 4px; border: 0; font-family: inherit; cursor: pointer; align-items: flex-start; }
 .badge-alert .dot { margin-top: 5px; flex: none; }
+
+
+/* ───────────── Minimal theme (off-white, black, tight headings, mono labels) ───────────── */
+h1, h2, h3, .logo, .ring .num, .stat .v, .hero h2 { font-family: var(--font-display); }
+h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 700; letter-spacing: -0.045em; line-height: 1.02; }
+.page-head h1::after { content: "."; color: var(--faint); }
+h2 { font-weight: 650; letter-spacing: -0.025em; }
+.eyebrow {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 14px;
+}
+.page-head { margin-bottom: 32px; padding-top: 24px; }
+.page-head .muted { margin-top: 10px; font-size: 16px; }
+
+/* Pill buttons */
+.btn { border-radius: 999px; height: 42px; padding: 0 20px; font-weight: 600; }
+.btn.sm { height: 32px; padding: 0 14px; }
+.btn.lg { border-radius: 999px; }
+.btn.primary:hover { filter: none; opacity: .86; }
+.btn:hover { background: var(--surface-2); }
+input:focus, textarea:focus, select:focus { border-color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Flat cards with hairlines */
+.card { box-shadow: none; }
+
+/* Top bar: plain, text navigation */
+.topbar { background: color-mix(in srgb, var(--bg) 90%, transparent); }
+.topbar-inner { padding: 14px 16px; }
+.tab { border-radius: 999px; font-weight: 500; }
+.tab:hover { background: transparent; color: var(--text); }
+.tab.active { background: transparent; box-shadow: none; border: 0; color: var(--text); font-weight: 600; }
+.tab.active::after { content: ""; display: block; }
+.logo-mark { background: var(--text); color: var(--bg); border-radius: 9px; }
+
+/* Segmented switches */
+.date-switch { border-radius: 999px; }
+.date-switch button { border-radius: 999px; }
+.date-switch button.active { background: var(--text); color: var(--bg); }
+
+/* Overview ring and badges in neutral tones */
+.ring circle { stroke-width: 10; }
+.ring .fg { stroke: var(--text); }
+.badge { font-weight: 500; }
+.badge.accent { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+.avatar { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); font-weight: 600; }
+.switch input:checked + .track { background: var(--text); }
+.switch .track::after { background: var(--surface); }
+.day { border-radius: 999px; }
+.day.on { background: var(--text); border-color: var(--text); color: var(--bg); }
+.meter > span { background: var(--text); }
+
+/* Tables and section labels in mono */
+th { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .12em; }
+.settings-section h2 { font-size: 18px; }
+.callout { background: var(--surface-2); border: 1px solid var(--border); }
+.toast { border-radius: 999px; padding: 12px 20px; }
+.toast.err { border-radius: 14px; }
