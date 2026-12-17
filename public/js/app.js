@@ -298,7 +298,7 @@ function startListeners() {
     $("#ovEyebrow").textContent = state.orgDoc.name || "Minyan · RSVP · WhatsApp";
     renderAdmins();
     renderMembers();
-  }));
+  }, loadError("the organization")));
   unsubs.push(onSnapshot(od("settings", "main"), (snap) => {
     state.settings = { ...DEFAULTS, ...(snap.exists() ? snap.data() : {}) };
     if (first) {
@@ -308,17 +308,25 @@ function startListeners() {
     } else {
       renderOverview();
     }
-  }));
+  }, loadError("settings")));
   unsubs.push(onSnapshot(oc("members"), (snap) => {
     state.members = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     renderMembers();
     renderOverview();
-  }));
+  }, loadError("members")));
   unsubs.push(onSnapshot(query(oc("logs"), orderBy("at", "desc"), limit(100)), (snap) => {
     state.logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderLogs();
-  }));
+  }, loadError("messages")));
+}
+
+// Say so when something can't be loaded (e.g. no permission), instead of showing an empty page.
+function loadError(what) {
+  return (err) => {
+    console.error(what, err);
+    toast(`Couldn't load ${what} for ${state.org}: ${err.message}`, true);
+  };
 }
 
 function defaultDateMode() {
@@ -352,11 +360,11 @@ function pickDate(mode, explicit, night = false) {
     onSnapshot(od("events", id), (snap) => {
       state.event = snap.exists() ? snap.data() : {};
       renderOverview();
-    }),
+    }, loadError("the minyan")),
     onSnapshot(oc("events", id, "responses"), (snap) => {
       state.responses = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
       renderOverview();
-    }),
+    }, loadError("answers")),
   ];
   renderOverview();
 }
