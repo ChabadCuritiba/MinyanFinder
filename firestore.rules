@@ -22,20 +22,30 @@ service cloud.firestore {
         || email() in orgData(org).get('admins', []));
     }
 
+    // HQ can set a member limit (maxMembers) per organization; memberCount is kept by a Cloud Function.
+    function hasRoom(org) {
+      return orgData(org).get('maxMembers', 0) == null || orgData(org).get('maxMembers', 0) <= 0
+        || orgData(org).get('memberCount', 0) < orgData(org).get('maxMembers', 0);
+    }
+
     match /orgs/{org} {
       allow get: if isSuper() || inOrg(org);
       // The dashboard lists "my organizations" with owners / admins array-contains <my email>.
       allow list: if isSuper() || (signedIn() && (email() in resource.data.get('owners', [])
         || email() in resource.data.get('admins', [])));
       allow create, delete: if isSuper();
-      // Owners may change only the admin list; everything else is set from HQ.
+      // Owners may change only the admin list; everything else (name, owners, limit) is set from HQ.
       allow update: if isSuper() || (signedIn() && email() in resource.data.get('owners', [])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins']));
 
       // Members, minyanim, messages and settings of the organization. (At least one level
       // below orgs/{org}: a bare {document=**} would also match the organization document.)
+      match /members/{memberId} {
+        allow read, update, delete: if isSuper() || inOrg(org);
+        allow create: if isSuper() || (inOrg(org) && hasRoom(org));
+      }
       match /{collection}/{rest=**} {
-        allow read, write: if isSuper() || inOrg(org);
+        allow read, write: if collection != 'members' && (isSuper() || inOrg(org));
       }
     }
 

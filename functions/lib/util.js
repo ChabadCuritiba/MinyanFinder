@@ -234,6 +234,7 @@ const API_TEXT = {
     phone: "Enter your WhatsApp number with area code, e.g. 41 99999-9999.",
     apikey: "That API key doesn't look right.",
     duplicate: "This number is already on the list.",
+    full: "This list is full. Please contact the shul.",
     sendFailed: "We couldn't send you a WhatsApp message. Please check your number and API key.",
     error: "Something went wrong. Please try again.",
   },
@@ -247,6 +248,7 @@ const API_TEXT = {
     phone: "Digite seu WhatsApp com DDD, por exemplo 41 99999-9999.",
     apikey: "Essa chave de API não parece correta.",
     duplicate: "Este número já está na lista.",
+    full: "Esta lista está cheia. Fale com a sinagoga.",
     sendFailed: "Não conseguimos enviar uma mensagem no seu WhatsApp. Confira o número e a chave de API.",
     error: "Algo deu errado. Tente novamente.",
   },
@@ -328,7 +330,14 @@ function memberComes(member, id) {
   return !!days[isShabbatEvent(id) ? 6 : weekdayOf(parseEventId(id).date)];
 }
 
+/** Is there room for one more member? `max` empty / 0 / missing = no limit. */
+function hasRoom(count, max) {
+  const n = Number(max);
+  return !(n > 0) || Number(count || 0) < n;
+}
+
 module.exports = {
+  hasRoom,
   isValidOrgId,
   memberComes,
   DEFAULT_SETTINGS,

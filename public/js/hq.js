@@ -104,7 +104,7 @@ function render() {
       <td><div class="row"><span class="avatar">${esc(initials(o.name || o.id))}</span><div><strong>${esc(o.name || o.id)}</strong>
         <div class="small muted mono">${esc(o.id)}</div></div></div></td>
       <td class="small">${esc(owners)}${(o.admins || []).length ? `<div class="muted">+ ${(o.admins || []).length} admin${(o.admins || []).length === 1 ? "" : "s"}</div>` : ""}</td>
-      <td>${st.members ?? "…"}</td>
+      <td>${st.members ?? "…"}${o.maxMembers ? ` <span class="muted">/ ${o.maxMembers}</span>` : ""}</td>
       <td>${st.messages ?? "…"}</td>
       <td>${o.paused ? '<span class="badge no"><span class="dot"></span>Paused</span>' : '<span class="badge yes"><span class="dot"></span>Active</span>'}</td>
       <td><div class="row" style="justify-content:flex-end">
@@ -143,6 +143,7 @@ function openOrgDialog(o) {
   $("#oAdmins").value = (o?.admins || []).join("\n");
   $("#oAdminsField").hidden = !o;
   $("#oPaused").checked = !!o?.paused;
+  $("#oMax").value = o?.maxMembers || "";
   $("#oPausedRow").hidden = !o;
   $("#orgDialog").showModal();
 }
@@ -154,15 +155,16 @@ $("#orgForm").addEventListener("submit", async (e) => {
   const name = $("#oName").value.trim();
   if (!name) return toast("Enter a name", true);
   const owners = emails($("#oOwners").value);
+  const maxMembers = Math.max(0, parseInt($("#oMax").value, 10) || 0) || null;
   try {
     if (state.editing) {
       const admins = emails($("#oAdmins").value).filter((x) => !owners.includes(x));
-      await updateDoc(doc(db, "orgs", state.editing), { name, owners, admins, paused: $("#oPaused").checked });
+      await updateDoc(doc(db, "orgs", state.editing), { name, owners, admins, maxMembers, paused: $("#oPaused").checked, ...(state.stats[state.editing] ? { memberCount: state.stats[state.editing].members } : {}) });
       toast("Saved");
     } else {
       let id = slug(name);
       for (let n = 2; (await getDoc(doc(db, "orgs", id))).exists(); n++) id = `${slug(name)}-${n}`;
-      await setDoc(doc(db, "orgs", id), { name, owners, admins: [], paused: false, createdAt: serverTimestamp() });
+      await setDoc(doc(db, "orgs", id), { name, owners, admins: [], maxMembers, memberCount: 0, paused: false, createdAt: serverTimestamp() });
       await setDoc(doc(db, "orgs", id, "settings", "main"), { minyanName: name, language: $("#oLang").value });
       toast(`${name} created${owners.length ? ". Owners can sign in now." : ""}`);
     }

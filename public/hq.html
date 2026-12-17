@@ -105,6 +105,8 @@
         <select id="oLang"><option value="pt">Português</option><option value="en">English</option></select></div>
       <div class="field"><label>Owners</label><textarea id="oOwners" rows="3" placeholder="one Gmail per line"></textarea>
         <span class="hint">They sign in with Google, see this organization's dashboard, and can add admins.</span></div>
+      <div class="field"><label>Member limit</label><input type="number" id="oMax" min="0" placeholder="No limit">
+        <span class="hint">How many people they can have on their list (including sign-ups waiting for approval). Empty = no limit.</span></div>
       <div class="field" id="oAdminsField"><label>Admins</label><textarea id="oAdmins" rows="2" placeholder="one Gmail per line"></textarea></div>
       <label class="switch" id="oPausedRow"><input type="checkbox" id="oPaused"><span class="track"></span>Paused (no messages are sent)</label>
       <div class="dialog-actions">

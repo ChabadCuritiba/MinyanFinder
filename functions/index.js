@@ -57,6 +57,7 @@ async function getSettings(org) {
   s.org = org;
   s.orgName = o.get("name") || org;
   s.paused = !!(s.paused || o.get("paused"));
+  s.maxMembers = o.get("maxMembers") || null;
   s.wabaId = g.wabaId || "";
   return s;
 }
@@ -496,6 +497,8 @@ async function migrateLegacy() {
   };
   for (const name of ["members", "events", "logs"]) await copy(db.collection(name), `orgs/${DEFAULT_ORG}/${name}`);
   await bw.close();
+  const memberCount = (await db.collection(`orgs/${DEFAULT_ORG}/members`).count().get()).data().count;
+  await orgRef.update({ memberCount });
   await db.doc("settings/main").set({ migratedAt: Timestamp.now() }, { merge: true });
   logger.info(`migration: copied ${count} documents into orgs/${DEFAULT_ORG}`);
   return { copied: count };
@@ -524,6 +527,19 @@ exports.onOrgResponseWrite = onDocumentWritten(
     });
     await od(s, `events/${date}`).set({ yes, no, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     await runAutoMessages(date, s, U.nowIn(s.timezone));
+  },
+);
+
+// Keeps orgs/<id>.memberCount up to date. The security rules use it to enforce the
+// member limit HQ sets (maxMembers), since rules can't count documents themselves.
+exports.onOrgMemberWrite = onDocumentWritten(
+  { document: "orgs/{org}/members/{memberId}", region: "us-central1" },
+  async (e) => {
+    if (e.data.before.exists === e.data.after.exists) return; // an edit, not added / removed
+    const org = e.params.org;
+    const count = (await db.collection(`orgs/${org}/members`).count().get()).data().count;
+    const ref = db.doc(`orgs/${org}`);
+    if ((await ref.get()).exists) await ref.update({ memberCount: count });
   },
 );
 
@@ -685,6 +701,9 @@ async function handleJoin(req, res) {
   if (phone.length < 9 || phone.length > 16) {
     return res.status(400).json({ error: U.apiText(s, "phone") });
   }
+
+  const count = (await oc(s, "members").count().get()).data().count;
+  if (!U.hasRoom(count, s.maxMembers)) return res.status(409).json({ error: U.apiText(s, "full") });
 
   const dup = await oc(s, "members")
     .where("phone", "in", U.phoneVariants(phone).map((d) => `+${d}`)).limit(1).get();

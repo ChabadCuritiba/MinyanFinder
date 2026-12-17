@@ -297,6 +297,7 @@ function startListeners() {
     state.orgDoc = snap.exists() ? snap.data() : {};
     $("#ovEyebrow").textContent = state.orgDoc.name || "Minyan · RSVP · WhatsApp";
     renderAdmins();
+    renderMembers();
   }));
   unsubs.push(onSnapshot(od("settings", "main"), (snap) => {
     state.settings = { ...DEFAULTS, ...(snap.exists() ? snap.data() : {}) };
@@ -564,6 +565,13 @@ function renderMembers() {
     </li>`).join("");
 
   $("#membersEmpty").hidden = state.members.length > 0;
+  const max = Number(state.orgDoc.maxMembers) || 0;
+  const full = max > 0 && state.members.length >= max;
+  $("#memberLimit").hidden = !max;
+  $("#memberLimit").textContent = `${state.members.length} of ${max} members${full ? " · list is full" : ""}`;
+  $("#memberLimit").className = `badge ${full ? "no" : ""}`;
+  $("#addMemberBtn").disabled = full;
+  $("#addMemberBtn").title = full ? "Your member limit is reached. Ask Minyan Finder to raise it." : "";
   $("#membersBody").innerHTML = list.map((m) => `<tr>
       <td><div class="row"><span class="avatar">${esc(initials(m.name))}</span><strong>${esc(m.name)}</strong></div></td>
       <td class="mono">${esc(m.phone)}</td>
@@ -619,7 +627,9 @@ $("#memberForm").addEventListener("submit", async (e) => {
   const data = { name, phone, active: $("#mActive").checked, pending: false, days: memberDays };
   try {
     if (editingId) await updateDoc(od("members", editingId), data);
-    else await addDoc(oc("members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });
+    else if (Number(state.orgDoc.maxMembers) > 0 && state.members.length >= Number(state.orgDoc.maxMembers)) {
+      return toast(`Your limit is ${state.orgDoc.maxMembers} members. Ask Minyan Finder to raise it.`, true);
+    } else await addDoc(oc("members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });
     $("#memberDialog").close();
     toast(editingId ? "Member updated" : `${name} added`);
   } catch (err) {

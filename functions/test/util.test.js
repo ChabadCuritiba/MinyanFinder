@@ -222,3 +222,10 @@ test("reply texts are fixed, even if an old custom text is saved", () => {
   const s = U.withDefaults({ language: "pt", ackYesTemplate: "custom!" });
   assert.match(s.ackYesTemplate, /Obrigado/);
 });
+
+test("member limit", () => {
+  assert.strictEqual(U.hasRoom(5, null), true);
+  assert.strictEqual(U.hasRoom(5, 0), true);
+  assert.strictEqual(U.hasRoom(4, 5), true);
+  assert.strictEqual(U.hasRoom(5, 5), false);
+});
