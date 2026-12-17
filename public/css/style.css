@@ -416,3 +416,7 @@ th { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-sp
 
 /* Organization switcher (people in more than one organization) */
 .org-select { width: auto; max-width: 220px; height: 34px; border-radius: 999px; padding: 0 14px; font-weight: 600; font-size: 13px; }
+
+/* Paused banner (top of the dashboard) */
+.banner { background: var(--no); color: #fff; text-align: center; padding: 10px 16px; font-size: 14px; }
+.banner.soft { background: var(--wait-soft); color: var(--wait); border-bottom: 1px solid var(--border); }

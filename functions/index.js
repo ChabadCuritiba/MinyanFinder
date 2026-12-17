@@ -56,7 +56,10 @@ async function getSettings(org) {
   const s = U.withDefaults(snap.exists ? snap.data() : {});
   s.org = org;
   s.orgName = o.get("name") || org;
-  s.paused = !!(s.paused || o.get("paused"));
+  // Paused from HQ: nothing at all is sent for this organization (see sendMessage).
+  s.orgPaused = !!o.get("paused");
+  // Paused in the organization's own Settings (e.g. Yom Tov): no automatic messages.
+  s.paused = !!(s.paused || s.orgPaused);
   s.maxMembers = o.get("maxMembers") || null;
   s.wabaId = g.wabaId || "";
   return s;
@@ -75,6 +78,8 @@ function baseUrl(s) {
   return (s.appUrl || `https://${projectId}.web.app`).replace(/\/+$/, "");
 }
 
+const ORG_PAUSED = "This organization is paused. No WhatsApp messages are sent.";
+
 const newToken = () => crypto.randomBytes(12).toString("base64url");
 
 // Names of the approved templates in WhatsApp Manager (keep in sync with public/js/app.js).
@@ -92,6 +97,7 @@ const TEMPLATE_NAMES = {
  * doesn't exist, which works when the member wrote to us in the last 24 hours.
  */
 async function sendMessage(member, text, s, kind = null, vars = {}) {
+  if (s.orgPaused) return { ok: false, error: ORG_PAUSED };
   const c = wa(s);
   if (!kind) return cloud.sendText(c, member.phone, text);
   const buttons =
@@ -405,7 +411,10 @@ async function requireOrgAdmin(req) {
   const ok = SUPER_ADMINS.includes(email) ||
     (o.get("owners") || []).includes(email) || (o.get("admins") || []).includes(email);
   if (!ok) throw new HttpsError("permission-denied", "Not an admin of this organization.");
-  return getSettings(org);
+  const s = await getSettings(org);
+  // Everything an admin can trigger here sends WhatsApp messages.
+  if (s.orgPaused) throw new HttpsError("failed-precondition", ORG_PAUSED);
+  return s;
 }
 
 function requireDate(id) {

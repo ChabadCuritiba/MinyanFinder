@@ -296,6 +296,8 @@ function startListeners() {
   unsubs.push(onSnapshot(orgRef(), (snap) => {
     state.orgDoc = snap.exists() ? snap.data() : {};
     $("#ovEyebrow").textContent = state.orgDoc.name || "Minyan · RSVP · WhatsApp";
+    renderPaused();
+    renderOverview();
     renderAdmins();
     renderMembers();
   }, loadError("the organization")));
@@ -319,6 +321,17 @@ function startListeners() {
     state.logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderLogs();
   }, loadError("messages")));
+}
+
+// Banner: paused from HQ (nothing is sent) or in Settings (no automatic messages).
+function renderPaused() {
+  const hq = !!state.orgDoc.paused;
+  const own = !!state.settings.paused;
+  $("#pausedBanner").hidden = !hq && !own;
+  $("#pausedBanner").classList.toggle("soft", !hq);
+  $("#pausedText").textContent = hq
+    ? "This organization is paused. No WhatsApp messages are sent, not even when you press Send."
+    : "Automatic messages are paused (Settings → Pause). You can still send manually.";
 }
 
 // Say so when something can't be loaded (e.g. no permission), instead of showing an empty page.
@@ -475,8 +488,10 @@ function renderOverview() {
   else if (s.autoReminder && !full) meta.push(`<span class="badge">Auto alert when ${s.reminderMissing} missing</span>`);
   $("#heroMeta").innerHTML = meta.join("");
 
-  $("#sendInvitesBtn").disabled = isPast || wait.length === 0;
-  $("#sendAlertBtn").disabled = isPast || full;
+  const orgPaused = !!state.orgDoc.paused;
+  $("#sendInvitesBtn").disabled = orgPaused || isPast || wait.length === 0;
+  $("#sendAlertBtn").disabled = orgPaused || isPast || full;
+  renderPaused();
 
   // Lists
   $("#cntYes").textContent = yes.length;
