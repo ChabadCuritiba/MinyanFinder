@@ -386,7 +386,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--text); box-shado
 .tab:hover { background: transparent; color: var(--text); }
 .tab.active { background: transparent; box-shadow: none; border: 0; color: var(--text); font-weight: 600; }
 .tab.active::after { content: ""; display: block; }
-.logo-mark { background: var(--text); color: var(--bg); border-radius: 9px; }
+.logo-mark { background: transparent; border-radius: 8px; overflow: hidden; }
+.logo-mark img { width: 100%; height: 100%; display: block; }
 
 /* Segmented switches */
 .date-switch { border-radius: 999px; }
