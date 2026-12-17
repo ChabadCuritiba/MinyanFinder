@@ -129,6 +129,16 @@ function eventTimeOf(id, s) {
 function fmtEvent(id) {
   return fmtDate(id.slice(0, 10)) + (id.endsWith("-night") ? " · night 🌙" : "");
 }
+// Same as memberComes in functions/lib/util.js: missing days = every day; Shabbat counts as Saturday.
+function memberComes(m, id) {
+  if (!Array.isArray(m.days) || m.days.length !== 7) return true;
+  return !!m.days[id.endsWith("-night") ? 6 : weekdayOf(id.slice(0, 10))];
+}
+function fmtDays(days) {
+  if (!Array.isArray(days) || days.length !== 7 || days.every(Boolean)) return "Every day";
+  const on = DAY_NAMES.filter((_, i) => days[i]);
+  return on.length ? on.join(" · ") : "No days";
+}
 function fmtTs(ts) {
   if (!ts || !ts.toDate) return "";
   const d = ts.toDate();
@@ -371,7 +381,7 @@ function renderOverview() {
     const p = { ...m, ...r, id, name: m.name || r.name };
     (r.status === "yes" ? yes : no).push(p);
   }
-  const wait = state.members.filter((m) => m.active && !state.responses[m.id]);
+  const wait = state.members.filter((m) => m.active && !state.responses[m.id] && memberComes(m, eventId()));
   const byName = (a, b) => (a.name || "").localeCompare(b.name || "");
   yes.sort(byName); no.sort(byName);
 
@@ -472,7 +482,7 @@ function copy(text, msg) {
 
 $("#sendInvitesBtn").onclick = async (e) => {
   const btn = e.currentTarget; // read before any await: the browser clears it afterwards
-  const n = state.members.filter((m) => m.active && !state.responses[m.id]).length;
+  const n = state.members.filter((m) => m.active && !state.responses[m.id] && memberComes(m, eventId())).length;
   const ok = await confirmBox(
     "Send invitations?",
     state.night || weekdayOf(state.date) === 6
@@ -526,6 +536,7 @@ function renderMembers() {
   $("#membersBody").innerHTML = list.map((m) => `<tr>
       <td><div class="row"><span class="avatar">${esc(initials(m.name))}</span><strong>${esc(m.name)}</strong></div></td>
       <td class="mono">${esc(m.phone)}</td>
+      <td class="small muted">${esc(fmtDays(m.days))}</td>
       <td><label class="switch"><input type="checkbox" data-toggle="${m.id}" ${m.active ? "checked" : ""}><span class="track"></span></label></td>
       <td><div class="row" style="justify-content:flex-end">
         <button class="icon-btn" title="Send test message" data-test="${m.id}">${ICONS.msg}</button>
@@ -540,12 +551,25 @@ $("#memberSearch").oninput = renderMembers;
 $("#copyJoinBtn").onclick = () => copy(`${siteUrl()}/join`, "Sign-up link copied, share it in your WhatsApp group");
 
 let editingId = null;
+let memberDays = Array(7).fill(true);
+function renderMemberDays() {
+  $("#mDays").innerHTML = DAY_NAMES.map((d, i) =>
+    `<button type="button" class="day ${memberDays[i] ? "on" : ""}" data-mday="${i}">${d}</button>`).join("");
+}
+$("#mDays").onclick = (e) => {
+  const b = e.target.closest("[data-mday]");
+  if (!b) return;
+  memberDays[+b.dataset.mday] = !memberDays[+b.dataset.mday];
+  renderMemberDays();
+};
 function openMemberDialog(m) {
   editingId = m ? m.id : null;
   $("#memberDialogTitle").textContent = m ? "Edit member" : "Add member";
   $("#mName").value = m?.name || "";
   $("#mPhone").value = m?.phone || "";
   $("#mActive").checked = m ? !!m.active : true;
+  memberDays = Array.isArray(m?.days) && m.days.length === 7 ? [...m.days] : Array(7).fill(true);
+  renderMemberDays();
   $("#memberDialog").showModal();
 }
 $("#addMemberBtn").onclick = () => openMemberDialog(null);
@@ -560,7 +584,8 @@ $("#memberForm").addEventListener("submit", async (e) => {
   const dup = state.members.find((m) => m.phone === phone && m.id !== editingId);
   if (dup) return toast(`${dup.name} already has this number`, true);
 
-  const data = { name, phone, active: $("#mActive").checked, pending: false };
+  if (!memberDays.some(Boolean)) return toast("Pick at least one day", true);
+  const data = { name, phone, active: $("#mActive").checked, pending: false, days: memberDays };
   try {
     if (editingId) await updateDoc(doc(db, "members", editingId), data);
     else await addDoc(collection(db, "members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });

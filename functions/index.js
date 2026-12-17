@@ -198,7 +198,7 @@ async function sendShabbatInvites(anyId, s) {
     activeMembers(), responsesFor(pair.night), responsesFor(pair.day),
     db.doc(`events/${pair.night}`).get(), db.doc(`events/${pair.day}`).get(),
   ]);
-  const targets = members.filter((m) => !rNight[m.id] && !rDay[m.id]);
+  const targets = members.filter((m) => !rNight[m.id] && !rDay[m.id] && U.memberComes(m, pair.day));
   const nightTime = evNight.get("minyanTime") || U.eventTime(pair.night, s);
   const dayTime = evDay.get("minyanTime") || U.eventTime(pair.day, s);
   let sent = 0;
@@ -226,7 +226,8 @@ async function sendInvites(date, s) {
   if (U.isShabbatEvent(date)) return sendShabbatInvites(date, s);
   await ensureEvent(date, s);
   const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
-  const targets = members.filter((m) => !responses[m.id]);
+  // Only members who usually come on this day (Members → Days).
+  const targets = members.filter((m) => !responses[m.id] && U.memberComes(m, date));
   const result = await sendBatch("invite", date, targets, s.inviteTemplate, s);
   await db.doc(`events/${date}`).set(
     { invitesSentAt: Timestamp.now(), invitesSent: FieldValue.increment(result.sent) },
@@ -240,6 +241,7 @@ async function sendReminder(date, s) {
   const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
   const targets = members.filter((m) => {
     const st = responses[m.id];
+    if (!st && !U.memberComes(m, date)) return false; // not one of their days
     if (st === "yes") return false;
     if (st === "no") return !!s.reminderIncludeNo;
     return true;

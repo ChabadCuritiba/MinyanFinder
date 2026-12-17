@@ -307,7 +307,19 @@ function dueAutoMessages(event, s) {
   };
 }
 
+/**
+ * Does this member usually come to minyan `id`? `member.days` is optional: 7 booleans,
+ * Sunday first; missing means every day. Both Shabbat minyanim (Friday night and Shabbat
+ * morning) count as Saturday.
+ */
+function memberComes(member, id) {
+  const days = member && member.days;
+  if (!Array.isArray(days) || days.length !== 7) return true;
+  return !!days[isShabbatEvent(id) ? 6 : weekdayOf(parseEventId(id).date)];
+}
+
 module.exports = {
+  memberComes,
   DEFAULT_SETTINGS,
   withDefaults,
   nowIn,

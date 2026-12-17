@@ -204,3 +204,14 @@ test("Meta template definitions match the parameters the server sends", () => {
     }
   }
 });
+
+test("members only get invitations on their days", () => {
+  const every = { name: "A" };
+  const monSat = { name: "B", days: [false, true, false, false, false, false, true] };
+  assert.strictEqual(U.memberComes(every, "2026-12-15"), true);
+  assert.strictEqual(U.memberComes(monSat, "2026-12-14"), true); // Monday
+  assert.strictEqual(U.memberComes(monSat, "2026-12-15"), false); // Tuesday
+  assert.strictEqual(U.memberComes(monSat, "2026-12-11"), false); // Friday morning
+  assert.strictEqual(U.memberComes(monSat, "2026-12-11-night"), true); // Friday night = Shabbat
+  assert.strictEqual(U.memberComes(monSat, "2026-12-12"), true); // Shabbat morning
+});

@@ -141,7 +141,7 @@
           <div class="card">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Name</th><th>WhatsApp</th><th>Active</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>WhatsApp</th><th>Days</th><th>Active</th><th></th></tr></thead>
                 <tbody id="membersBody"></tbody>
               </table>
             </div>
@@ -293,6 +293,8 @@
       <h2 id="memberDialogTitle">Add member</h2>
       <div class="field"><label>Name</label><input type="text" id="mName" required maxlength="60"></div>
       <div class="field"><label>WhatsApp number</label><input type="tel" id="mPhone" placeholder="+55 41 99999-9999" required><span class="hint">With country code.</span></div>
+      <div class="field"><label>Days they usually come</label><div class="days" id="mDays"></div>
+        <span class="hint">Invitations and alerts only go out on these days. Sat = Shabbat (Friday night and Shabbat morning).</span></div>
       <label class="switch"><input type="checkbox" id="mActive" checked><span class="track"></span>Active (receives messages)</label>
       <div class="dialog-actions">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
