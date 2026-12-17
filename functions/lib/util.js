@@ -62,6 +62,9 @@ function withDefaults(settings) {
     const v = String(s[k] || "").trim();
     if (!v || OLD_DEFAULTS.includes(v)) s[k] = TEMPLATES[s.language][k];
   }
+  // The replies after someone answers are fixed (not editable in the dashboard).
+  s.ackYesTemplate = TEMPLATES[s.language].ackYesTemplate;
+  s.ackNoTemplate = TEMPLATES[s.language].ackNoTemplate;
   return s;
 }
 

@@ -215,3 +215,8 @@ test("members only get invitations on their days", () => {
   assert.strictEqual(U.memberComes(monSat, "2026-12-11-night"), true); // Friday night = Shabbat
   assert.strictEqual(U.memberComes(monSat, "2026-12-12"), true); // Shabbat morning
 });
+
+test("reply texts are fixed, even if an old custom text is saved", () => {
+  const s = U.withDefaults({ language: "pt", ackYesTemplate: "custom!" });
+  assert.match(s.ackYesTemplate, /Obrigado/);
+});
