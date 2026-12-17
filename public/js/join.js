@@ -41,7 +41,9 @@ function applyLang() {
 }
 applyLang();
 
-fetch("/api/join")
+// Which organization: /join?o=<id> (links without it belong to the first organization).
+const ORG = new URLSearchParams(location.search).get("o") || "";
+fetch(`/api/join${ORG ? `?o=${encodeURIComponent(ORG)}` : ""}`)
   .then((r) => r.json())
   .then((info) => {
     if (T[info.lang]) lang = info.lang;
@@ -60,13 +62,14 @@ $("#joinForm").addEventListener("submit", async (ev) => {
   btn.disabled = true;
   btn.innerHTML = `<span class="spinner"></span> ${tr().checking}`;
   try {
-    const res = await fetch("/api/join", {
+    const res = await fetch(`/api/join${ORG ? `?o=${encodeURIComponent(ORG)}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: $("#name").value,
         phone: $("#phone").value,
         website: $("#website").value,
+        o: ORG || undefined,
       }),
     });
     const data = await res.json().catch(() => ({}));

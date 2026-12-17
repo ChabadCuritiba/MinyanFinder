@@ -79,6 +79,16 @@ To replace the token later: `firebase functions:secrets:set WHATSAPP_TOKEN`, the
 
 Meta charges per template message (Utility, Brazil: roughly US$0.01 each, check Meta's current price list). Confirmation replies within 24 hours are free.
 
+## Organizations
+
+Several shuls can use the site, all sending from the same WhatsApp number.
+
+- **HQ** (`/hq`): only the super admin (`shuey@chabadcuritiba.com`, see `SUPER_ADMINS` in `functions/index.js`, `public/js/hq.js` and `firestore.rules`) can open it. Create organizations, set their owners, pause or delete them, see members and messages per organization, and check the WhatsApp number, templates and webhook.
+- **Dashboard** (`/`): owners and admins sign in with Google and see only their organization. Owners add admins under Settings → Team. Someone in several organizations gets a switcher next to the logo.
+- **Data**: `orgs/<id>` holds the name, `owners` and `admins` (lower-case emails); its members, events, logs and `settings/main` are underneath. Shared data (webhook secret, WhatsApp account id) stays in the top-level `settings/main`; template status in `system/templates`.
+- **Sign-up link** per organization: `/join?o=<id>`. Buttons in WhatsApp carry the organization; a typed "sim/não" goes to the organization that invited that person most recently.
+- **Moving from one organization**: the data from before organizations (top-level `members`, `events`, `logs`, `settings/main`, `admins`) is copied into `orgs/beit-chabad-curitiba` by the first 10-minute check after deploying (or the button in HQ). The originals are kept as a backup.
+
 ## How it works
 
 | When | What happens |

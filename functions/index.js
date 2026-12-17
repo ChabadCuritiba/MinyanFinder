@@ -35,10 +35,40 @@ const projectId = process.env.GCLOUD_PROJECT ||
 
 // ───────────────────────── helpers ─────────────────────────
 
-async function getSettings() {
+// Several organizations share this WhatsApp number. Each has orgs/<id> (name, owners, admins)
+// with its own settings/main, members, events and logs underneath.
+// Global (shared) data stays in settings/main: webhookSecret, wabaId.
+const DEFAULT_ORG = "beit-chabad-curitiba"; // the first organization (old links and buttons)
+const SUPER_ADMINS = ["shuey@chabadcuritiba.com"]; // the HQ panel (keep in sync with firestore.rules, hq.js)
+
+async function getGlobal() {
   const snap = await db.doc("settings/main").get();
-  return U.withDefaults(snap.exists ? snap.data() : {});
+  return snap.exists ? snap.data() : {};
 }
+
+/** An organization's settings (with defaults), plus s.org / s.orgName. Null if it doesn't exist. */
+async function getSettings(org) {
+  if (!U.isValidOrgId(org)) return null;
+  const [o, snap, g] = await Promise.all([
+    db.doc(`orgs/${org}`).get(), db.doc(`orgs/${org}/settings/main`).get(), getGlobal(),
+  ]);
+  if (!o.exists) return null;
+  const s = U.withDefaults(snap.exists ? snap.data() : {});
+  s.org = org;
+  s.orgName = o.get("name") || org;
+  s.paused = !!(s.paused || o.get("paused"));
+  s.wabaId = g.wabaId || "";
+  return s;
+}
+
+/** Firestore paths inside an organization. */
+const od = (s, path) => db.doc(`orgs/${s.org}/${path}`);
+const oc = (s, path) => db.collection(`orgs/${s.org}/${path}`);
+/** The organization a document under orgs/<id>/... belongs to (null for old top-level data). */
+const orgOf = (ref) => {
+  const m = /^orgs\/([^/]+)\//.exec(ref.path);
+  return m ? m[1] : null;
+};
 
 function baseUrl(s) {
   return (s.appUrl || `https://${projectId}.web.app`).replace(/\/+$/, "");
@@ -64,14 +94,14 @@ async function sendMessage(member, text, s, kind = null, vars = {}) {
   const c = wa(s);
   if (!kind) return cloud.sendText(c, member.phone, text);
   const buttons =
-    kind === "shabbat" ? ["night", "day", "both", "none"].map((a) => `${a}:${vars.date}`) :
-    kind === "invite" || kind === "reminder" ? [`yes:${vars.date}`, `no:${vars.date}`] : [];
+    kind === "shabbat" ? ["night", "day", "both", "none"].map((a) => `${a}:${vars.date}:${s.org}`) :
+    kind === "invite" || kind === "reminder" ? [`yes:${vars.date}:${s.org}`, `no:${vars.date}:${s.org}`] : [];
   const params = U.templateParams(kind, { ...vars, date: vars.dateLabel });
   // Optional messages: plain text while their template isn't approved (or Meta classed it Marketing).
   if ((kind === "complete" || kind === "welcome") && !(await templateReady(kind, s))) {
     return cloud.sendText(c, member.phone, text);
   }
-  const r = await cloud.sendTemplate(c, member.phone, await templateName(kind), params, buttons);
+  const r = await cloud.sendTemplate(c, member.phone, await templateName(kind, s), params, buttons);
   if (!r.ok && r.code === 132001 && (kind === "complete" || kind === "welcome")) {
     return cloud.sendText(c, member.phone, text);
   }
@@ -95,7 +125,7 @@ const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
 /** Create the minyan record if needed. `id` is a date, or "<friday>-night". */
 async function ensureEvent(id, s) {
-  const ref = db.doc(`events/${id}`);
+  const ref = od(s, `events/${id}`);
   const e = U.parseEventId(id);
   try {
     await ref.create({
@@ -123,13 +153,13 @@ async function claim(ref, field) {
   });
 }
 
-async function activeMembers() {
-  const snap = await db.collection("members").where("active", "==", true).get();
+async function activeMembers(s) {
+  const snap = await oc(s, "members").where("active", "==", true).get();
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-async function responsesFor(date) {
-  const snap = await db.collection(`events/${date}/responses`).get();
+async function responsesFor(date, s) {
+  const snap = await oc(s, `events/${date}/responses`).get();
   const map = {};
   snap.forEach((d) => (map[d.id] = d.data().status));
   return map;
@@ -138,7 +168,7 @@ async function responsesFor(date) {
 /** Send `template` to each member, log every attempt. */
 async function sendBatch(type, date, members, template, s) {
   // `date` is the minyan id ("YYYY-MM-DD" or "YYYY-MM-DD-night").
-  const evSnap = await db.doc(`events/${date}`).get();
+  const evSnap = await od(s, `events/${date}`).get();
   const ev = evSnap.exists ? evSnap.data() : {};
   const required = ev.required || s.required;
   const yes = ev.yes || 0;
@@ -149,7 +179,7 @@ async function sendBatch(type, date, members, template, s) {
   for (const m of members) {
     if (!m.token) {
       m.token = newToken();
-      await db.doc(`members/${m.id}`).update({ token: m.token });
+      await od(s, `members/${m.id}`).update({ token: m.token });
     }
     const link = `${base}/r.html?e=${date}&t=${m.token}`;
     const vars = {
@@ -171,7 +201,7 @@ async function sendBatch(type, date, members, template, s) {
     const text = U.fillTemplate(template, vars);
     const r = await sendMessage(m, text, s, type, { ...vars, date, dateLabel: vars.date });
     r.ok ? sent++ : failed++;
-    await db.collection("logs").add({
+    await oc(s, "logs").add({
       at: FieldValue.serverTimestamp(),
       type,
       date,
@@ -195,8 +225,8 @@ async function sendShabbatInvites(anyId, s) {
   const pair = U.shabbatPair(anyId);
   await Promise.all([ensureEvent(pair.night, s), ensureEvent(pair.day, s)]);
   const [members, rNight, rDay, evNight, evDay] = await Promise.all([
-    activeMembers(), responsesFor(pair.night), responsesFor(pair.day),
-    db.doc(`events/${pair.night}`).get(), db.doc(`events/${pair.day}`).get(),
+    activeMembers(s), responsesFor(pair.night, s), responsesFor(pair.day, s),
+    od(s, `events/${pair.night}`).get(), od(s, `events/${pair.day}`).get(),
   ]);
   const targets = members.filter((m) => !rNight[m.id] && !rDay[m.id] && U.memberComes(m, pair.day));
   const nightTime = evNight.get("minyanTime") || U.eventTime(pair.night, s);
@@ -207,7 +237,7 @@ async function sendShabbatInvites(anyId, s) {
     const vars = { name: firstName(m.name), nightTime, dayTime, shul: s.minyanName, date: pair.day };
     const r = await sendMessage(m, "", s, "shabbat", vars);
     r.ok ? sent++ : failed++;
-    await db.collection("logs").add({
+    await oc(s, "logs").add({
       at: FieldValue.serverTimestamp(), type: "invite", date: pair.day,
       memberId: m.id, name: m.name || "", ok: r.ok, error: r.error || null, wamid: r.id || null,
     });
@@ -215,8 +245,8 @@ async function sendShabbatInvites(anyId, s) {
   }
   const mark = { invitesSentAt: Timestamp.now(), invitesSent: FieldValue.increment(sent) };
   await Promise.all([
-    db.doc(`events/${pair.night}`).set(mark, { merge: true }),
-    db.doc(`events/${pair.day}`).set(mark, { merge: true }),
+    od(s, `events/${pair.night}`).set(mark, { merge: true }),
+    od(s, `events/${pair.day}`).set(mark, { merge: true }),
   ]);
   logger.info(`shabbat invite for ${pair.day}: ${sent} sent, ${failed} failed`);
   return { sent, failed };
@@ -225,11 +255,11 @@ async function sendShabbatInvites(anyId, s) {
 async function sendInvites(date, s) {
   if (U.isShabbatEvent(date)) return sendShabbatInvites(date, s);
   await ensureEvent(date, s);
-  const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
+  const [members, responses] = await Promise.all([activeMembers(s), responsesFor(date, s)]);
   // Only members who usually come on this day (Members → Days).
   const targets = members.filter((m) => !responses[m.id] && U.memberComes(m, date));
   const result = await sendBatch("invite", date, targets, s.inviteTemplate, s);
-  await db.doc(`events/${date}`).set(
+  await od(s, `events/${date}`).set(
     { invitesSentAt: Timestamp.now(), invitesSent: FieldValue.increment(result.sent) },
     { merge: true },
   );
@@ -238,7 +268,7 @@ async function sendInvites(date, s) {
 
 async function sendReminder(date, s) {
   await ensureEvent(date, s);
-  const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
+  const [members, responses] = await Promise.all([activeMembers(s), responsesFor(date, s)]);
   const targets = members.filter((m) => {
     const st = responses[m.id];
     if (!st && !U.memberComes(m, date)) return false; // not one of their days
@@ -250,7 +280,7 @@ async function sendReminder(date, s) {
 }
 
 async function sendComplete(date, s) {
-  const [members, responses] = await Promise.all([activeMembers(), responsesFor(date)]);
+  const [members, responses] = await Promise.all([activeMembers(s), responsesFor(date, s)]);
   const targets = members.filter((m) => responses[m.id] === "yes");
   return sendBatch("complete", date, targets, s.completeTemplate, s);
 }
@@ -258,65 +288,79 @@ async function sendComplete(date, s) {
 // ───────────────────────── Message templates in Meta ─────────────────────────
 
 /**
- * Runs every 10 minutes (from tick): creates any missing template in Meta for the current
- * message language, and remembers which are approved (system/templates). Nothing to click.
+ * Runs every 10 minutes (from tick): reads which templates are approved in Meta, for every
+ * message language the organizations use, and submits a missing one once (system/templates).
  */
-async function syncTemplates(s) {
-  const c = wa(s);
+async function syncTemplates(list) {
+  if (!list.length) return;
+  const c = wa(list[0]);
   if (!cloud.isConfigured(c)) return;
   const ref = db.doc("system/templates");
-  let waba = await cloud.findWaba(c, s.wabaId);
-  if (waba.error && s.wabaId) waba = await cloud.findWaba(c);
+  const wabaId = list[0].wabaId;
+  let waba = await cloud.findWaba(c, wabaId);
+  if (waba.error && wabaId) waba = await cloud.findWaba(c);
   if (waba.error) {
     logger.warn(`templates: ${waba.error}`);
     return ref.set({ error: waba.error, checkedAt: Timestamp.now() }, { merge: true });
   }
-  if (waba.id !== s.wabaId) await db.doc("settings/main").set({ wabaId: waba.id }, { merge: true });
-  const list = await cloud.listTemplates(c, waba.id);
-  if (list.error) return ref.set({ error: list.error, checkedAt: Timestamp.now() }, { merge: true });
-  const langKey = s.language === "pt" ? "pt" : "en";
-  const status = {};
-  const names = {};
+  if (waba.id !== wabaId) await db.doc("settings/main").set({ wabaId: waba.id }, { merge: true });
+  const tl = await cloud.listTemplates(c, waba.id);
+  if (tl.error) return ref.set({ error: tl.error, checkedAt: Timestamp.now() }, { merge: true });
   const prev = await ref.get();
   const created = (prev.exists && prev.get("created")) || [];
-  for (const def of META_TEMPLATES) {
-    // Only reads what's in Meta. Templates are created at most once per name, ever (no copies
-    // under new names): too many submissions / deletions can get the account restricted by Meta.
-    let chosen = null;
-    const have = list.templates.find((t) => t.name === def.name && t.language === c.lang);
-    if (have) {
-      const ok = (!have.category || have.category === "UTILITY") && !/DELET/.test(have.status || "");
-      chosen = { name: def.name, status: ok ? have.status : `NOT_USED_${have.category !== "UTILITY" ? have.category : have.status}` };
-    } else if (!created.includes(`${def.name}:${c.lang}`)) {
-      created.push(`${def.name}:${c.lang}`);
-      await ref.set({ created }, { merge: true }); // remember before calling Meta, so it's never retried
-      const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-      if (r.ok) logger.info(`templates: submitted ${def.name} (${c.lang}) to Meta`);
-      else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
-      chosen = { name: def.name, status: r.ok ? r.status : "ERROR" };
-    } else {
-      chosen = { name: def.name, status: "MISSING" };
+  const byLang = {};
+  for (const langKey of [...new Set(list.map((x) => (x.language === "pt" ? "pt" : "en")))]) {
+    const lang = langKey === "pt" ? "pt_BR" : "en";
+    const status = {};
+    const names = {};
+    for (const def of META_TEMPLATES) {
+      // Only reads what's in Meta. Templates are created at most once per name, ever (no copies
+      // under new names): too many submissions / deletions can get the account restricted by Meta.
+      const have = tl.templates.find((t) => t.name === def.name && t.language === lang);
+      if (have) {
+        const ok = (!have.category || have.category === "UTILITY") && !/DELET/.test(have.status || "");
+        status[def.key] = ok ? have.status : `NOT_USED_${have.category !== "UTILITY" ? have.category : have.status}`;
+      } else if (!created.includes(`${def.name}:${lang}`)) {
+        created.push(`${def.name}:${lang}`);
+        await ref.set({ created }, { merge: true }); // remember before calling Meta, so it's never retried
+        const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+        if (r.ok) logger.info(`templates: submitted ${def.name} (${lang}) to Meta`);
+        else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
+        status[def.key] = r.ok ? r.status : "ERROR";
+      } else {
+        status[def.key] = "MISSING";
+      }
+      names[def.key] = def.name;
     }
-    status[def.key] = chosen ? chosen.status : "ERROR";
-    names[def.key] = chosen ? chosen.name : def.name;
+    byLang[lang] = { status, names };
+    logger.info(`templates ${lang}: ${Object.keys(status).map((k) => `${names[k]}=${status[k]}`).join(", ")}`);
   }
-  await ref.set({ lang: c.lang, status, names, created, error: null, checkedAt: Timestamp.now() });
-  logger.info(`templates: ${Object.keys(status).map((k) => `${names[k]}=${status[k]}`).join(", ")}`);
+  await ref.set({ byLang, created, error: null, checkedAt: Timestamp.now() });
 }
 
-/** The template name in use for a kind of message (may be "<name>_2" etc., see syncTemplates). */
-async function templateName(kind) {
+const langCode = (s) => (s.language === "pt" ? "pt_BR" : "en");
+
+/** Template info for this organization's language (also reads the older single-language format). */
+async function templateInfo(s) {
   const snap = await db.doc("system/templates").get();
-  return (snap.exists && snap.get("names") && snap.get("names")[kind]) || TEMPLATE_NAMES[kind];
+  const d = snap.exists ? snap.data() : null;
+  if (!d) return { never: true };
+  if (d.byLang) return d.byLang[langCode(s)] || { missing: true };
+  if (!d.status) return { never: true };
+  return d.lang === langCode(s) ? d : { missing: true };
+}
+
+async function templateName(kind, s) {
+  const t = await templateInfo(s);
+  return (t.names && t.names[kind]) || TEMPLATE_NAMES[kind];
 }
 
 /** False while Meta hasn't approved the template for this kind of message yet. */
 async function templateReady(kind, s) {
-  const snap = await db.doc("system/templates").get();
-  const d = snap.exists ? snap.data() : null;
-  if (!d || !d.status) return true; // never checked: just try
-  if (d.lang !== (s.language === "pt" ? "pt_BR" : "en")) return false; // language changed, being created
-  return !d.status[kind] || d.status[kind] === "APPROVED";
+  const t = await templateInfo(s);
+  if (t.never) return true; // never checked: just try
+  if (t.missing) return false; // this language is being created
+  return !t.status[kind] || t.status[kind] === "APPROVED";
 }
 
 const NOT_APPROVED = "Meta hasn't approved this WhatsApp message yet.";
@@ -324,7 +368,7 @@ const NOT_APPROVED = "Meta hasn't approved this WhatsApp message yet.";
 /** Send the "only N missing" alert and the "minyan complete" message when due. */
 async function runAutoMessages(date, s, now) {
   if (s.paused || U.isShabbatQuiet(now, s)) return;
-  const ref = db.doc(`events/${date}`);
+  const ref = od(s, `events/${date}`);
   const snap = await ref.get();
   if (!snap.exists) return;
   const ev = snap.data();
@@ -338,17 +382,29 @@ async function runAutoMessages(date, s, now) {
   }
 }
 
-// Always admins, even without a document in /admins (keep in sync with firestore.rules and public/js/app.js).
-const OWNER_EMAILS = ["shuey@chabadcuritiba.com"];
-
-async function requireAdmin(req) {
+function requireEmail(req) {
   const t = req.auth && req.auth.token;
-  if (!t || !t.email || !t.email_verified) {
-    throw new HttpsError("unauthenticated", "Sign in first.");
-  }
-  if (OWNER_EMAILS.includes(t.email.toLowerCase())) return;
-  const snap = await db.doc(`admins/${t.email.toLowerCase()}`).get();
-  if (!snap.exists) throw new HttpsError("permission-denied", "Not an admin.");
+  if (!t || !t.email || !t.email_verified) throw new HttpsError("unauthenticated", "Sign in first.");
+  return t.email.toLowerCase();
+}
+
+function requireSuper(req) {
+  const email = requireEmail(req);
+  if (!SUPER_ADMINS.includes(email)) throw new HttpsError("permission-denied", "Not allowed.");
+  return email;
+}
+
+/** The caller must be an owner or admin of `org` (or a super admin). Returns its settings. */
+async function requireOrgAdmin(req) {
+  const email = requireEmail(req);
+  const org = req.data && req.data.org;
+  if (!U.isValidOrgId(org)) throw new HttpsError("invalid-argument", "Organization required.");
+  const o = await db.doc(`orgs/${org}`).get();
+  if (!o.exists) throw new HttpsError("not-found", "Organization not found.");
+  const ok = SUPER_ADMINS.includes(email) ||
+    (o.get("owners") || []).includes(email) || (o.get("admins") || []).includes(email);
+  if (!ok) throw new HttpsError("permission-denied", "Not an admin of this organization.");
+  return getSettings(org);
 }
 
 function requireDate(id) {
@@ -363,67 +419,119 @@ function requireDate(id) {
 exports.tick = onSchedule(
   { schedule: "every 10 minutes", timeZone: "America/Sao_Paulo", retryCount: 0, timeoutSeconds: 540, secrets },
   async () => {
-    const s = await getSettings();
-    // Keep the message templates in Meta up to date (creates missing ones, notes approvals).
-    await syncTemplates(s).catch((err) => logger.warn(`templates: ${err.message}`));
-    if (s.paused) return;
-    const now = U.nowIn(s.timezone);
-    const tomorrow = U.addDays(now.date, 1);
-    const isFriday = U.weekdayOf(now.date) === 5;
-    // Friday: invitations for the Shabbat minyan go out earlier, before Shabbat.
-    const inviteTime = isFriday ? s.fridayInviteTime : s.inviteTime;
-
-    if (
-      s.autoInvites &&
-      s.minyanDays[U.weekdayOf(tomorrow)] &&
-      now.time >= inviteTime &&
-      !U.isShabbatQuiet(now, s) &&
-      // Not approved yet: try again in 10 minutes, so they go out as soon as Meta approves.
-      (await templateReady(U.weekdayOf(tomorrow) === 6 ? "shabbat" : "invite", s))
-    ) {
-      // Tomorrow is Saturday: this sends the Shabbat message (Friday night + Shabbat morning).
-      const ref = await ensureEvent(tomorrow, s);
-      // Skipped if an admin already sent them manually.
-      if (await claim(ref, "invitesSentAt")) await sendInvites(tomorrow, s);
+    await migrateLegacy().catch((err) => logger.error(`migration: ${err.message}`));
+    const orgs = await db.collection("orgs").get();
+    const list = (await Promise.all(orgs.docs.map((d) => getSettings(d.id)))).filter(Boolean);
+    // Keep the message templates in Meta up to date (notes approvals, submits a missing one once).
+    await syncTemplates(list).catch((err) => logger.warn(`templates: ${err.message}`));
+    for (const s of list) {
+      await tickOrg(s).catch((err) => logger.error(`tick ${s.org}: ${err.message}`));
     }
-
-    const ids = [now.date, tomorrow];
-    if (U.weekdayOf(now.date) === 5) ids.push(`${now.date}-night`);
-    for (const id of ids) await runAutoMessages(id, s, now);
   },
 );
 
+async function tickOrg(s) {
+  if (s.paused) return;
+  const now = U.nowIn(s.timezone);
+  const tomorrow = U.addDays(now.date, 1);
+  const isFriday = U.weekdayOf(now.date) === 5;
+  // Friday: invitations for the Shabbat minyan go out earlier, before Shabbat.
+  const inviteTime = isFriday ? s.fridayInviteTime : s.inviteTime;
+
+  if (
+    s.autoInvites &&
+    s.minyanDays[U.weekdayOf(tomorrow)] &&
+    now.time >= inviteTime &&
+    !U.isShabbatQuiet(now, s) &&
+    // Not approved yet: try again in 10 minutes, so they go out as soon as Meta approves.
+    (await templateReady(U.weekdayOf(tomorrow) === 6 ? "shabbat" : "invite", s))
+  ) {
+    // Tomorrow is Saturday: this sends the Shabbat message (Friday night + Shabbat morning).
+    const ref = await ensureEvent(tomorrow, s);
+    // Skipped if an admin already sent them manually.
+    if (await claim(ref, "invitesSentAt")) await sendInvites(tomorrow, s);
+  }
+
+  const ids = [now.date, tomorrow];
+  if (U.weekdayOf(now.date) === 5) ids.push(`${now.date}-night`);
+  for (const id of ids) await runAutoMessages(id, s, now);
+}
+
+/**
+ * One time: the data from before there were several organizations (top-level members,
+ * events, logs, settings/main and admins) is copied into orgs/beit-chabad-curitiba.
+ * The originals are left as they are (a backup); everything reads from orgs/ now.
+ */
+async function migrateLegacy() {
+  const g = await getGlobal();
+  if (g.migratedAt) return null;
+  const orgRef = db.doc(`orgs/${DEFAULT_ORG}`);
+  const legacyMembers = await db.collection("members").limit(1).get();
+  const hasLegacy = !legacyMembers.empty || g.minyanName || g.minyanTime;
+  if (!hasLegacy) {
+    await db.doc("settings/main").set({ migratedAt: Timestamp.now() }, { merge: true });
+    return null;
+  }
+  const admins = (await db.collection("admins").get()).docs.map((d) => d.id.toLowerCase());
+  const orgSnap = await orgRef.get();
+  await orgRef.set({
+    name: (orgSnap.exists && orgSnap.get("name")) || "Beit Chabad Curitiba",
+    owners: [...new Set([...((orgSnap.exists && orgSnap.get("owners")) || []), ...SUPER_ADMINS])],
+    admins: [...new Set([...((orgSnap.exists && orgSnap.get("admins")) || []), ...admins])].filter((e) => !SUPER_ADMINS.includes(e)),
+    createdAt: (orgSnap.exists && orgSnap.get("createdAt")) || Timestamp.now(),
+  }, { merge: true });
+
+  const GLOBAL_KEYS = ["webhookSecret", "wabaId", "cloudLastIncomingAt", "migratedAt"];
+  const orgSettings = Object.fromEntries(Object.entries(g).filter(([k]) => !GLOBAL_KEYS.includes(k)));
+  await db.doc(`orgs/${DEFAULT_ORG}/settings/main`).set(orgSettings, { merge: true });
+
+  const bw = db.bulkWriter();
+  let count = 0;
+  const copy = async (col, dest) => {
+    for (const d of (await col.get()).docs) {
+      bw.set(db.doc(`${dest}/${d.id}`), d.data());
+      count++;
+      for (const sub of await d.ref.listCollections()) await copy(sub, `${dest}/${d.id}/${sub.id}`);
+    }
+  };
+  for (const name of ["members", "events", "logs"]) await copy(db.collection(name), `orgs/${DEFAULT_ORG}/${name}`);
+  await bw.close();
+  await db.doc("settings/main").set({ migratedAt: Timestamp.now() }, { merge: true });
+  logger.info(`migration: copied ${count} documents into orgs/${DEFAULT_ORG}`);
+  return { copied: count };
+}
+
 // ───────────────────────── Firestore trigger ─────────────────────────
 
-// Every time someone answers (via link or set by an admin) recount and check alerts.
-exports.onResponseWrite = onDocumentWritten(
+// Every time someone answers (via link, WhatsApp or set by an admin) recount and check alerts.
+exports.onOrgResponseWrite = onDocumentWritten(
   // Must run in the region that matches the Firestore database (nam5 = US multi-region → us-central1).
-  { document: "events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540, secrets },
+  { document: "orgs/{org}/events/{date}/responses/{memberId}", region: "us-central1", timeoutSeconds: 540, secrets },
   async (e) => {
-  const date = e.params.date; // minyan id
-  if (!U.isValidEventId(date)) return;
-  const s = await getSettings();
-  await ensureEvent(date, s);
+    const date = e.params.date; // minyan id
+    if (!U.isValidEventId(date)) return;
+    const s = await getSettings(e.params.org);
+    if (!s) return;
+    await ensureEvent(date, s);
 
-  const snap = await db.collection(`events/${date}/responses`).get();
-  let yes = 0;
-  let no = 0;
-  snap.forEach((d) => {
-    const st = d.data().status;
-    if (st === "yes") yes++;
-    else if (st === "no") no++;
-  });
-  await db.doc(`events/${date}`).set({ yes, no, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await runAutoMessages(date, s, U.nowIn(s.timezone));
+    const snap = await oc(s, `events/${date}/responses`).get();
+    let yes = 0;
+    let no = 0;
+    snap.forEach((d) => {
+      const st = d.data().status;
+      if (st === "yes") yes++;
+      else if (st === "no") no++;
+    });
+    await od(s, `events/${date}`).set({ yes, no, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    await runAutoMessages(date, s, U.nowIn(s.timezone));
   },
 );
 
 // ───────────────────────── admin callables ─────────────────────────
 
 exports.sendInvitesNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
-  await requireAdmin(req);
+  const s = await requireOrgAdmin(req);
   const date = requireDate(req.data && req.data.date);
-  const s = await getSettings();
   if (!(await templateReady(U.isShabbatEvent(date) ? "shabbat" : "invite", s))) {
     const day = U.isShabbatEvent(date) ? U.shabbatPair(date).day : date;
     const auto = s.autoInvites && s.minyanDays[U.weekdayOf(day)] && day === U.addDays(U.nowIn(s.timezone).date, 1);
@@ -435,57 +543,76 @@ exports.sendInvitesNow = onCall({ timeoutSeconds: 540, secrets }, async (req) =>
 });
 
 exports.sendAlertNow = onCall({ timeoutSeconds: 540, secrets }, async (req) => {
-  await requireAdmin(req);
+  const s = await requireOrgAdmin(req);
   const date = requireDate(req.data && req.data.date);
-  const s = await getSettings();
   if (!(await templateReady("reminder", s))) throw new HttpsError("failed-precondition", `${NOT_APPROVED} Try again in a little while.`);
   const result = await sendReminder(date, s);
-  await db.doc(`events/${date}`).set({ reminderSentAt: Timestamp.now() }, { merge: true });
+  await od(s, `events/${date}`).set({ reminderSentAt: Timestamp.now() }, { merge: true });
   return result;
 });
 
 exports.sendTestMessage = onCall({ secrets }, async (req) => {
-  await requireAdmin(req);
+  const s = await requireOrgAdmin(req);
   const id = req.data && req.data.memberId;
-  if (!id) throw new HttpsError("invalid-argument", "memberId required");
-  const snap = await db.doc(`members/${id}`).get();
+  if (!id || typeof id !== "string") throw new HttpsError("invalid-argument", "memberId required");
+  const snap = await od(s, `members/${id}`).get();
   if (!snap.exists) throw new HttpsError("not-found", "Member not found");
-  const s = await getSettings();
   const m = snap.data();
   const vars = { name: firstName(m.name), minyan: s.minyanName, shul: s.minyanName };
   const text = U.fillTemplate(s.welcomeTemplate, vars);
   const r = await sendMessage(m, text, s, "welcome", vars);
-  await db.collection("logs").add({
+  await oc(s, "logs").add({
     at: FieldValue.serverTimestamp(), type: "test", date: null,
     memberId: id, name: m.name || "", ok: r.ok, error: r.error || null, wamid: r.id || null,
   });
   return r;
 });
 
+// HQ only: the shared WhatsApp number, its webhook and the message templates.
 exports.whatsappStatus = onCall({ secrets }, async (req) => {
-  await requireAdmin(req);
-  const s = await getSettings();
+  requireSuper(req);
+  const g = await getGlobal();
+  const s = U.withDefaults({});
   const key = await webhookSecret();
   const webhook = { url: `${baseUrl(s)}/api/whatsapp?key=${encodeURIComponent(key)}`, verifyToken: key };
+  const tsnap = await db.doc("system/templates").get();
+  const templates = tsnap.exists ? tsnap.get("byLang") || null : null;
   try {
-    return { ...(await cloud.getState(wa(s))), webhook, lastIncomingAt: s.cloudLastIncomingAt || null };
+    return { ...(await cloud.getState(wa(s))), webhook, templates, lastIncomingAt: g.cloudLastIncomingAt || null };
   } catch (err) {
-    return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook };
+    return { state: "error", error: `Can't reach WhatsApp: ${err.message}`, webhook, templates };
   }
+});
+
+// HQ only: delete an organization and everything in it.
+exports.deleteOrg = onCall({ timeoutSeconds: 540 }, async (req) => {
+  requireSuper(req);
+  const org = req.data && req.data.org;
+  if (!U.isValidOrgId(org)) throw new HttpsError("invalid-argument", "Organization required.");
+  await db.recursiveDelete(db.doc(`orgs/${org}`));
+  return { ok: true };
+});
+
+// HQ only: copy the data from before organizations into Beit Chabad Curitiba now
+// (the 10-minute check also does it by itself).
+exports.migrateLegacyNow = onCall({ timeoutSeconds: 540 }, async (req) => {
+  requireSuper(req);
+  return (await migrateLegacy()) || { copied: 0 };
 });
 
 // ───────────────────────── public HTTP API (/api/*) ─────────────────────────
 
 async function memberByToken(token) {
   if (!token || typeof token !== "string" || token.length > 64) return null;
-  const snap = await db.collection("members").where("token", "==", token).limit(1).get();
-  return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+  const snap = await db.collectionGroup("members").where("token", "==", token).limit(5).get();
+  const d = snap.docs.find((x) => orgOf(x.ref));
+  return d ? { id: d.id, org: orgOf(d.ref), ...d.data() } : null;
 }
 
 async function rsvpView(date, member, s, now) {
   const [evSnap, rSnap] = await Promise.all([
-    db.doc(`events/${date}`).get(),
-    db.doc(`events/${date}/responses/${member.id}`).get(),
+    od(s, `events/${date}`).get(),
+    od(s, `events/${date}/responses/${member.id}`).get(),
   ]);
   const ev = evSnap.exists ? evSnap.data() : {};
   const time = ev.minyanTime || U.eventTime(date, s);
@@ -507,15 +634,15 @@ async function handleRsvp(req, res) {
   const src = req.method === "POST" ? req.body || {} : req.query;
   const date = String(src.e || "");
   const token = String(src.t || "");
-  const s = await getSettings();
+  const member = await memberByToken(token);
+  const s = (member && (await getSettings(member.org))) || U.withDefaults({});
+  if (!member || !s.org) return res.status(404).json({ error: U.apiText(s, "notFound"), lang: s.language });
   const now = U.nowIn(s.timezone);
 
   const day = U.isValidEventId(date) && U.parseEventId(date).date;
   if (!day || day < U.addDays(now.date, -1) || day > U.addDays(now.date, 14)) {
     return res.status(400).json({ error: U.apiText(s, "linkInvalid"), lang: s.language });
   }
-  const member = await memberByToken(token);
-  if (!member) return res.status(404).json({ error: U.apiText(s, "notFound"), lang: s.language });
 
   if (req.method === "POST") {
     const answer = src.a;
@@ -523,7 +650,7 @@ async function handleRsvp(req, res) {
     const view = await rsvpView(date, member, s, now);
     if (view.closed) return res.status(409).json({ error: U.apiText(s, "started"), ...view });
     await ensureEvent(date, s);
-    await db.doc(`events/${date}/responses/${member.id}`).set({
+    await od(s, `events/${date}/responses/${member.id}`).set({
       status: answer,
       name: member.name || "",
       via: "link",
@@ -540,7 +667,9 @@ async function handleRsvp(req, res) {
 }
 
 async function handleJoin(req, res) {
-  const s = await getSettings();
+  const org = String((req.query && req.query.o) || (req.body && req.body.o) || DEFAULT_ORG);
+  const s = await getSettings(org);
+  if (!s) return res.status(404).json({ error: "Not found", lang: "en" });
   if (req.method === "GET") {
     return res.json({ lang: s.language, minyan: s.minyanName, joinEnabled: s.joinEnabled !== false });
   }
@@ -557,7 +686,7 @@ async function handleJoin(req, res) {
     return res.status(400).json({ error: U.apiText(s, "phone") });
   }
 
-  const dup = await db.collection("members")
+  const dup = await oc(s, "members")
     .where("phone", "in", U.phoneVariants(phone).map((d) => `+${d}`)).limit(1).get();
   if (!dup.empty) return res.status(409).json({ error: U.apiText(s, "duplicate") });
 
@@ -566,7 +695,7 @@ async function handleJoin(req, res) {
   const welcome = U.fillTemplate(s.welcomeTemplate, welcomeVars);
   if (!approval) await sendMessage({ phone }, welcome, s, "welcome", welcomeVars);
 
-  await db.collection("members").add({
+  await oc(s, "members").add({
     name,
     phone,
     token: newToken(),
@@ -578,15 +707,16 @@ async function handleJoin(req, res) {
   return res.json({ ok: true, pending: approval });
 }
 
-async function memberByPhone(digits) {
+/** This phone number's membership in each organization: [{ id, org, ...member }]. */
+async function membersByPhone(digits) {
   const variants = U.phoneVariants(digits).map((d) => `+${d}`);
-  const snap = await db.collection("members").where("phone", "in", variants).limit(1).get();
-  return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+  const snap = await db.collectionGroup("members").where("phone", "in", variants).limit(30).get();
+  return snap.docs.filter((d) => orgOf(d.ref)).map((d) => ({ id: d.id, org: orgOf(d.ref), ...d.data() }));
 }
 
 /** Is minyan `id` open for answers (invited and not started)? Returns its data or null. */
 async function openEvent(id, s, now) {
-  const snap = await db.doc(`events/${id}`).get();
+  const snap = await od(s, `events/${id}`).get();
   if (!snap.exists) return null;
   const ev = snap.data();
   if (!(ev.invitesSentAt || ev.reminderSentAt)) return null;
@@ -633,20 +763,32 @@ const SHABBAT_SHALOM = { pt: "Shabat Shalom! 🕯️🕯️", en: "Shabbat Shalo
  * Record a WhatsApp answer ({ digits, text, payload?, id, ts }) and reply once.
  * Called by the WhatsApp webhook for each incoming message.
  */
-async function processReply(s, now, msg) {
+async function processReply(msg) {
   const button = U.parsePayload(msg.payload);
   const answer = button ? button.answer : U.parseReply(msg.text);
   if (!answer) return; // normal chat: leave it for a human to read
 
-  const member = await memberByPhone(msg.digits);
-  if (!member || !member.active) return;
-  const plan = await answerPlan(s, now, answer, button);
-  if (!plan.length) return;
+  // The same person can be on the list of several organizations. A button says which one
+  // (buttons from before organizations belong to the first); a typed answer goes to the
+  // organization that has a minyan open for them, the most recently invited one first.
+  let candidates = (await membersByPhone(msg.digits)).filter((m) => m.active);
+  if (button && button.date) candidates = candidates.filter((m) => m.org === (button.org || DEFAULT_ORG));
+  let best = null;
+  for (const m of candidates) {
+    const os = await getSettings(m.org);
+    if (!os) continue;
+    const p = await answerPlan(os, U.nowIn(os.timezone), answer, button);
+    if (!p.length) continue;
+    const at = Math.max(...p.map((x) => (x.ev.invitesSentAt ? x.ev.invitesSentAt.toMillis() : 0)));
+    if (!best || at > best.at) best = { member: m, s: os, plan: p, at };
+  }
+  if (!best) return;
+  const { member, s, plan } = best;
 
   // Record the answer(s) and decide on a reply in one transaction, so the same message
   // delivered twice (webhook retries) or a burst of messages gets at most one reply.
   // Reply bookkeeping lives on the last minyan of the plan.
-  const refs = plan.map((p) => db.doc(`events/${p.id}/responses/${member.id}`));
+  const refs = plan.map((p) => od(s, `events/${p.id}/responses/${member.id}`));
   const main = refs[refs.length - 1];
   const shouldReply = await db.runTransaction(async (tx) => {
     const prevs = await Promise.all(refs.map((r) => tx.get(r)));
@@ -685,7 +827,7 @@ async function processReply(s, now, msg) {
     ack = `${pt ? `Obrigado, ${firstName(member.name)}! Anotado:` : `Thanks ${firstName(member.name)}! Noted:`}\n${plan.map(line).join("\n")}`;
   } else {
     const p = plan[0];
-    const all = await db.collection(`events/${p.id}/responses`).where("status", "==", "yes").get();
+    const all = await oc(s, `events/${p.id}/responses`).where("status", "==", "yes").get();
     const required = p.ev.required || s.required;
     ack = U.fillTemplate(p.status === "yes" ? s.ackYesTemplate : s.ackNoTemplate, {
       name: firstName(member.name),
@@ -703,7 +845,7 @@ async function processReply(s, now, msg) {
 
 // Meta calls this for incoming WhatsApp Business messages (and to verify the URL once).
 async function handleCloud(req, res) {
-  const s = await getSettings();
+  const s = await getGlobal();
   if (req.method === "GET") {
     const q = req.query;
     if (q["hub.mode"] === "subscribe" && s.webhookSecret && q["hub.verify_token"] === s.webhookSecret) {
@@ -717,19 +859,18 @@ async function handleCloud(req, res) {
   // Delivery reports: Meta accepted a message earlier; now it says whether it arrived.
   for (const st of cloud.parseStatuses(req.body || {})) {
     if (!st.id || !["delivered", "read", "failed"].includes(st.status)) continue;
-    const q = await db.collection("logs").where("wamid", "==", st.id).limit(1).get();
-    if (q.empty) continue;
-    const ref = q.docs[0].ref;
-    if (st.status === "failed") await ref.update({ ok: false, delivery: "failed", error: st.error });
-    else if (q.docs[0].get("delivery") !== "read") await ref.update({ delivery: st.status });
+    const q = await db.collectionGroup("logs").where("wamid", "==", st.id).limit(5).get();
+    const doc = q.docs.find((d) => orgOf(d.ref));
+    if (!doc) continue;
+    if (st.status === "failed") await doc.ref.update({ ok: false, delivery: "failed", error: st.error });
+    else if (doc.get("delivery") !== "read") await doc.ref.update({ delivery: st.status });
   }
 
   const msgs = cloud.parseWebhook(req.body || {});
   if (msgs.length) await db.doc("settings/main").set({ cloudLastIncomingAt: Timestamp.now() }, { merge: true });
-  const now = U.nowIn(s.timezone);
   for (const msg of msgs) {
     if (msg.ts && Date.now() / 1000 - msg.ts > 15 * 60) continue; // late re-delivery
-    await processReply(s, now, msg);
+    await processReply(msg);
   }
   return res.json({ ok: true });
 }

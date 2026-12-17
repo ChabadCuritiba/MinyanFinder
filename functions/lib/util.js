@@ -191,9 +191,16 @@ const templateParams = (kind, vars) => (TEMPLATE_PARAMS[kind] || []).map((k) => 
  * Quick-reply button payloads: "yes:<minyan id>" / "no:<minyan id>", and for the Shabbat
  * invitation "night|day|both|none:<saturday>".
  */
+/** Organization ids: lower-case letters, digits and dashes. */
+const isValidOrgId = (id) => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,59}$/.test(id);
+
+/**
+ * Button payload "answer[:date[:org]]". Buttons sent before there were several
+ * organizations have no org (they belong to the first organization).
+ */
 function parsePayload(payload) {
-  const m = /^(yes|no|night|day|both|none)(?::(\d{4}-\d{2}-\d{2}(?:-night)?))?$/.exec(String(payload || ""));
-  return m ? { answer: m[1], date: m[2] || null } : null;
+  const m = /^(yes|no|night|day|both|none)(?::(\d{4}-\d{2}-\d{2}(?:-night)?))?(?::([a-z0-9][a-z0-9-]{0,59}))?$/.exec(String(payload || ""));
+  return m ? { answer: m[1], date: m[2] || null, org: m[3] || null } : null;
 }
 
 /** Shabbat invitation button → answer for each of the two minyanim. */
@@ -322,6 +329,7 @@ function memberComes(member, id) {
 }
 
 module.exports = {
+  isValidOrgId,
   memberComes,
   DEFAULT_SETTINGS,
   withDefaults,

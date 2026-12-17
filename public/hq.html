@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Minyan Finder · HQ</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/icon-64.png" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#071e52">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <div id="boot" class="center-page"><span class="spinner" style="color:var(--accent)"></span></div>
+
+  <div id="login" class="center-page" hidden>
+    <div class="card center-card fade-in">
+      <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan Finder</span></div>
+      <div class="eyebrow">Headquarters</div>
+      <h1>HQ</h1>
+      <p class="muted">Sign in to manage the organizations.</p>
+      <button class="btn lg block google-btn" id="signInBtn"><span data-icon="google"></span>Continue with Google</button>
+    </div>
+  </div>
+
+  <div id="denied" class="center-page" hidden>
+    <div class="card center-card fade-in">
+      <p style="color:var(--no);font-weight:650;font-size:18px;margin:0">You don't have access</p>
+      <button class="btn ghost sm" id="deniedSignOut" style="margin-top:16px">Sign out</button>
+    </div>
+  </div>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan Finder</span><span class="badge">HQ</span></div>
+        <div class="spacer"></div>
+        <div class="user-chip">
+          <span class="email small muted" id="userEmail"></span>
+          <span class="avatar" id="userAvatar"></span>
+          <button class="icon-btn" id="signOutBtn" title="Sign out" data-icon="out"></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Headquarters</div>
+          <h1>Organizations</h1>
+          <p class="muted">Every shul using Minyan Finder. They all send from the same WhatsApp number.</p>
+        </div>
+        <button class="btn primary" id="newOrgBtn"><span data-icon="plus"></span>New organization</button>
+      </div>
+
+      <div class="stack">
+        <div class="card card-pad" id="migrateCard" hidden>
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <h2>Move the existing data</h2>
+              <p class="muted small">Your members, minyanim and messages from before organizations go into <strong>Beit Chabad Curitiba</strong>. This also happens by itself within 10 minutes.</p>
+            </div>
+            <button class="btn primary" id="migrateBtn">Move it now</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Organization</th><th>Owners</th><th>Members</th><th>Messages this month</th><th>Status</th><th></th></tr></thead>
+              <tbody id="orgBody"></tbody>
+            </table>
+          </div>
+          <div class="list-empty" id="orgEmpty" hidden>No organizations yet. Click <strong>New organization</strong>.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>WhatsApp</h2><button class="btn sm" id="waCheckBtn">Check</button></div>
+          <div class="card-pad stack">
+            <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
+            <div id="waTemplates" class="small"></div>
+            <details>
+              <summary class="small muted" style="cursor:pointer">Webhook (only needed once in Meta)</summary>
+              <div class="stack" style="margin-top:12px">
+                <div class="field"><label>Callback URL</label><div class="row nowrap"><input type="text" id="hookUrl" readonly><button type="button" class="btn" data-copyfield="#hookUrl">Copy</button></div></div>
+                <div class="field"><label>Verify token</label><div class="row nowrap"><input type="text" id="hookToken" readonly><button type="button" class="btn" data-copyfield="#hookToken">Copy</button></div></div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- New / edit organization -->
+  <dialog id="orgDialog">
+    <form method="dialog" id="orgForm">
+      <h2 id="orgDialogTitle">New organization</h2>
+      <div class="field"><label>Name</label><input type="text" id="oName" required maxlength="80" placeholder="Beit Chabad …"></div>
+      <div class="field" id="oLangField"><label>Message language</label>
+        <select id="oLang"><option value="pt">Português</option><option value="en">English</option></select></div>
+      <div class="field"><label>Owners</label><textarea id="oOwners" rows="3" placeholder="one Gmail per line"></textarea>
+        <span class="hint">They sign in with Google, see this organization's dashboard, and can add admins.</span></div>
+      <div class="field" id="oAdminsField"><label>Admins</label><textarea id="oAdmins" rows="2" placeholder="one Gmail per line"></textarea></div>
+      <label class="switch" id="oPausedRow"><input type="checkbox" id="oPaused"><span class="track"></span>Paused (no messages are sent)</label>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p class="muted" id="confirmText"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="confirmOk">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/hq.js"></script>
+</body>
+</html>

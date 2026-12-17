@@ -2,26 +2,47 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // An admin is a signed-in Google user who is an owner (listed below) or
-    // whose lower-case email has a document in /admins (added from Settings → Admins).
-    // Keep the owner list in sync with OWNER_EMAILS in public/js/app.js and functions/index.js.
-    function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && (request.auth.token.email.lower() in ['shuey@chabadcuritiba.com']
-            || exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
+    // Super admins run the HQ panel and can see every organization.
+    // Keep in sync with SUPER_ADMINS in functions/index.js and public/js/hq.js.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function isSuper() {
+      return signedIn() && email() in ['shuey@chabadcuritiba.com'];
+    }
+    function orgData(org) {
+      return get(/databases/$(database)/documents/orgs/$(org)).data;
+    }
+    // Owners and admins of an organization (lists of lower-case emails on orgs/{org}).
+    function inOrg(org) {
+      return signedIn() && (email() in orgData(org).get('owners', [])
+        || email() in orgData(org).get('admins', []));
     }
 
-    // Lets a signed-in user check whether they are an admin.
-    match /admins/{email} {
-      allow get: if request.auth != null && request.auth.token.email.lower() == email;
-      allow read, write: if isAdmin();
+    match /orgs/{org} {
+      allow get: if isSuper() || inOrg(org);
+      // The dashboard lists "my organizations" with owners / admins array-contains <my email>.
+      allow list: if isSuper() || (signedIn() && (email() in resource.data.get('owners', [])
+        || email() in resource.data.get('admins', [])));
+      allow create, delete: if isSuper();
+      // Owners may change only the admin list; everything else is set from HQ.
+      allow update: if isSuper() || (signedIn() && email() in resource.data.get('owners', [])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins']));
+
+      // Members, minyanim, messages and settings of the organization. (At least one level
+      // below orgs/{org}: a bare {document=**} would also match the organization document.)
+      match /{collection}/{rest=**} {
+        allow read, write: if isSuper() || inOrg(org);
+      }
     }
 
-    // Everything else is admin-only. The public RSVP / sign-up pages go
-    // through the Cloud Function (/api/*), never directly to Firestore.
+    // Everything else (shared WhatsApp settings, template status, old data): HQ only.
+    // The public RSVP / sign-up pages go through the Cloud Function (/api/*).
     match /{document=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuper();
     }
   }
 }

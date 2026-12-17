@@ -42,6 +42,7 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="logo"><span class="logo-mark" data-icon="logo"></span><span>Minyan Finder</span></div>
+        <select id="orgSelect" class="org-select" aria-label="Organization" hidden></select>
         <nav class="tabs" id="tabs">
           <button class="tab active" data-tab="overview">Overview</button>
           <button class="tab" data-tab="members">Members <span class="count" id="pendingCount" hidden></span></button>
@@ -63,7 +64,7 @@
       <section data-view="overview">
         <div class="page-head">
           <div>
-            <div class="eyebrow">Minyan · RSVP · WhatsApp</div>
+            <div class="eyebrow" id="ovEyebrow">Minyan · RSVP · WhatsApp</div>
             <h1 id="ovTitle">Tomorrow's minyan</h1>
             <p class="muted" id="ovSubtitle"></p>
           </div>
@@ -181,16 +182,6 @@
 
         <form class="card" id="settingsForm">
           <div class="settings-section">
-            <div><h2>WhatsApp</h2><p>Sent with the official WhatsApp Business API. Members tap Sim / Não.</p></div>
-            <div class="stack">
-              <div class="wa-status">
-                <div class="row"><span class="badge" id="waBadge">Not checked</span><span class="small muted" id="waText"></span></div>
-                <div class="row"><button type="button" class="btn" id="waCheckBtn">Check connection</button></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-section">
             <div><h2>Minyan</h2><p>What, when and how many.</p></div>
             <div class="stack">
               <div class="grid-2">
@@ -274,10 +265,10 @@
           </div>
 
           <div class="settings-section">
-            <div><h2>Admins</h2><p>Google accounts that can open this dashboard.</p></div>
+            <div><h2>Team</h2><p>Google accounts that can open this organization's dashboard. Owners can add admins.</p></div>
             <div class="stack">
               <ul class="list" id="adminList" style="padding:0"></ul>
-              <div class="row">
+              <div class="row" id="adminAddRow">
                 <input type="email" id="newAdmin" placeholder="name@gmail.com" style="flex:1;min-width:200px">
                 <button class="btn" type="button" id="addAdminBtn"><span data-icon="plus"></span>Add admin</button>
               </div>

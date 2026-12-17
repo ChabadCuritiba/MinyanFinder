@@ -157,8 +157,10 @@ test("{answer}: reply-only for Evolution, links for CallMeBot or when switched o
 });
 
 test("button payloads and official-API webhook parsing", () => {
-  assert.deepStrictEqual(U.parsePayload("yes:2026-12-12"), { answer: "yes", date: "2026-12-12" });
-  assert.deepStrictEqual(U.parsePayload("no"), { answer: "no", date: null });
+  assert.deepStrictEqual(U.parsePayload("yes:2026-12-12"), { answer: "yes", date: "2026-12-12", org: null });
+  assert.deepStrictEqual(U.parsePayload("night:2026-12-12:beit-chabad-curitiba"), { answer: "night", date: "2026-12-12", org: "beit-chabad-curitiba" });
+  assert.strictEqual(U.parsePayload("yes:2026-12-12:Bad Org"), null);
+  assert.deepStrictEqual(U.parsePayload("no"), { answer: "no", date: null, org: null });
   assert.strictEqual(U.parsePayload("hello"), null);
   const cloud = require("../lib/cloud");
   const msgs = cloud.parseWebhook({ entry: [{ changes: [{ value: {
@@ -187,7 +189,7 @@ test("Shabbat minyanim: Friday night and Shabbat morning", () => {
   assert.strictEqual(U.eventTime("2026-12-11-night", s), "19:30");
   assert.strictEqual(U.eventTime("2026-12-12", s), "10:00");
   assert.strictEqual(U.eventTime("2026-12-11", s), s.minyanTime);
-  assert.deepStrictEqual(U.parsePayload("both:2026-12-12"), { answer: "both", date: "2026-12-12" });
+  assert.deepStrictEqual(U.parsePayload("both:2026-12-12"), { answer: "both", date: "2026-12-12", org: null });
   assert.deepStrictEqual(U.SHABBAT_ANSWERS.night, { night: "yes", day: "no" });
   assert.deepStrictEqual(U.templateParams("shabbat", { name: "M", nightTime: "19:30", dayTime: "10:00", shul: "S" }), ["M", "19:30", "10:00", "S"]);
 });

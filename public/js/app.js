@@ -4,7 +4,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
-  collection, onSnapshot, query, orderBy, limit, serverTimestamp, where, getDocs,
+  collection, onSnapshot, query, orderBy, limit, serverTimestamp, where, getDocs, arrayUnion, arrayRemove,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
@@ -12,9 +12,9 @@ import {
 import { $, $$, esc, initials, toast, ICONS } from "./common.js";
 import { TEMPLATES, OLD_DEFAULTS } from "./templates.js";
 
-// Always admins, even without a document in /admins.
-// Keep in sync with OWNER_EMAILS in functions/index.js and firestore.rules.
-const OWNER_EMAILS = ["shuey@chabadcuritiba.com"];
+// Super admins (the HQ panel) can open every organization.
+// Keep in sync with SUPER_ADMINS in functions/index.js and firestore.rules.
+const SUPER_ADMINS = ["shuey@chabadcuritiba.com"];
 
 // Must match REGION in functions/index.js
 const REGION = "southamerica-east1";
@@ -70,12 +70,16 @@ if (["localhost", "127.0.0.1"].includes(location.hostname)) {
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
   connectFunctionsEmulator(fns, "127.0.0.1", 5001);
 }
-const call = (name, data) => httpsCallable(fns, name, { timeout: 540000 })(data).then((r) => r.data);
+const call = (name, data) => httpsCallable(fns, name, { timeout: 540000 })({ org: state.org, ...data }).then((r) => r.data);
 
 // ───────────────────────── State ─────────────────────────
 
 const state = {
   user: null,
+  isSuper: false,
+  orgs: [], // organizations this user can open
+  org: null, // the selected organization's id
+  orgDoc: {}, // its document: name, owners, admins
   settings: { ...DEFAULTS },
   members: [],
   date: null, // the selected day
@@ -83,10 +87,12 @@ const state = {
   dateMode: "tomorrow",
   event: {},
   responses: {},
-  admins: [],
   logs: [],
-  wa: null, // WhatsApp (Evolution) connection state
 };
+// Paths inside the selected organization.
+const orgRef = () => doc(db, "orgs", state.org);
+const od = (...path) => doc(db, "orgs", state.org, ...path);
+const oc = (...path) => collection(db, "orgs", state.org, ...path);
 let unsubs = [];
 let dateUnsubs = [];
 
@@ -230,17 +236,31 @@ onAuthStateChanged(auth, async (user) => {
 
   show("boot");
   const email = (user.email || "").toLowerCase();
-  let isAdmin = user.emailVerified && OWNER_EMAILS.includes(email);
-  if (!isAdmin) {
-    try {
-      const check = getDoc(doc(db, "admins", email));
-      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000));
-      isAdmin = (await Promise.race([check, timeout])).exists();
-    } catch (err) {
-      console.error(err);
-    }
+  state.isSuper = user.emailVerified && SUPER_ADMINS.includes(email);
+  let docs = [];
+  try {
+    const load = state.isSuper
+      ? getDocs(collection(db, "orgs")).then((q) => q.docs)
+      : Promise.all([
+        getDocs(query(collection(db, "orgs"), where("owners", "array-contains", email))),
+        getDocs(query(collection(db, "orgs"), where("admins", "array-contains", email))),
+      ]).then(([a, b]) => [...a.docs, ...b.docs]);
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000));
+    docs = await Promise.race([load, timeout]);
+  } catch (err) {
+    console.error(err);
   }
-  if (!isAdmin) return show("denied");
+  const seen = new Set();
+  state.orgs = docs.filter((d) => !seen.has(d.id) && seen.add(d.id))
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
+  if (!state.orgs.length) {
+    if (state.isSuper) return location.replace("/hq"); // no organizations yet: create one in HQ
+    return show("denied");
+  }
+  const wanted = new URLSearchParams(location.search).get("org") || localStorage.getItem("org");
+  state.org = (state.orgs.find((o) => o.id === wanted) || state.orgs[0]).id;
+  renderOrgSwitcher();
 
   $("#userEmail").textContent = user.email;
   $("#userAvatar").innerHTML = user.photoURL
@@ -250,32 +270,51 @@ onAuthStateChanged(auth, async (user) => {
   startListeners();
 });
 
+function renderOrgSwitcher() {
+  const sel = $("#orgSelect");
+  sel.hidden = state.orgs.length < 2;
+  sel.innerHTML = state.orgs.map((o) =>
+    `<option value="${esc(o.id)}" ${o.id === state.org ? "selected" : ""}>${esc(o.name || o.id)}</option>`).join("");
+}
+$("#orgSelect").onchange = (e) => {
+  state.org = e.target.value;
+  localStorage.setItem("org", state.org);
+  history.replaceState(null, "", `?org=${encodeURIComponent(state.org)}`);
+  unsubs.forEach((u) => u());
+  dateUnsubs.forEach((u) => u());
+  unsubs = [];
+  dateUnsubs = [];
+  Object.assign(state, { settings: { ...DEFAULTS }, members: [], event: {}, responses: {}, logs: [], orgDoc: {} });
+  startListeners();
+};
+
 // ───────────────────────── Listeners ─────────────────────────
 
 function startListeners() {
   let first = true;
-  unsubs.push(onSnapshot(doc(db, "settings", "main"), (snap) => {
+  localStorage.setItem("org", state.org);
+  unsubs.push(onSnapshot(orgRef(), (snap) => {
+    state.orgDoc = snap.exists() ? snap.data() : {};
+    $("#ovEyebrow").textContent = state.orgDoc.name || "Minyan · RSVP · WhatsApp";
+    renderAdmins();
+  }));
+  unsubs.push(onSnapshot(od("settings", "main"), (snap) => {
     state.settings = { ...DEFAULTS, ...(snap.exists() ? snap.data() : {}) };
     if (first) {
       first = false;
       fillSettingsForm();
       pickDate(defaultDateMode());
-      checkWhatsApp();
     } else {
       renderOverview();
     }
   }));
-  unsubs.push(onSnapshot(collection(db, "members"), (snap) => {
+  unsubs.push(onSnapshot(oc("members"), (snap) => {
     state.members = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     renderMembers();
     renderOverview();
   }));
-  unsubs.push(onSnapshot(collection(db, "admins"), (snap) => {
-    state.admins = snap.docs.map((d) => d.id).sort();
-    renderAdmins();
-  }));
-  unsubs.push(onSnapshot(query(collection(db, "logs"), orderBy("at", "desc"), limit(100)), (snap) => {
+  unsubs.push(onSnapshot(query(oc("logs"), orderBy("at", "desc"), limit(100)), (snap) => {
     state.logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderLogs();
   }));
@@ -309,11 +348,11 @@ function pickDate(mode, explicit, night = false) {
   state.event = {};
   state.responses = {};
   dateUnsubs = [
-    onSnapshot(doc(db, "events", id), (snap) => {
+    onSnapshot(od("events", id), (snap) => {
       state.event = snap.exists() ? snap.data() : {};
       renderOverview();
     }),
-    onSnapshot(collection(db, "events", id, "responses"), (snap) => {
+    onSnapshot(oc("events", id, "responses"), (snap) => {
       state.responses = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
       renderOverview();
     }),
@@ -418,14 +457,6 @@ function renderOverview() {
   const isPast = state.date < nowL.date || (state.date === nowL.date && nowL.time >= time);
   const meta = [];
   if (s.paused) meta.push(`<span class="badge no"><span class="dot"></span>Automatic messages paused</span>`);
-  if (state.wa && state.wa.state !== "open") {
-    // Say why, so it's clear what to fix.
-    const reason = state.wa.error ||
-      (state.wa.state === "not_configured" ? "the token and phone number ID weren't entered when deploying" : "");
-    const name = "WhatsApp";
-    meta.push(`<button type="button" class="badge no badge-alert" data-goto="settings" title="${esc(reason)}">
-      <span class="dot"></span>${name} not connected${reason ? `: ${esc(reason.length > 90 ? reason.slice(0, 88) + "…" : reason)}` : ""} →</button>`);
-  }
   if (isPast) meta.push(`<span class="badge">Finished</span>`);
   const shabbatish = state.night || weekdayOf(state.date) === 6;
   meta.push(ev.invitesSentAt
@@ -451,7 +482,7 @@ document.addEventListener("click", async (e) => {
   const setBtn = e.target.closest("[data-set]");
   if (setBtn) {
     const id = setBtn.dataset.id;
-    const ref = doc(db, "events", eventId(), "responses", id);
+    const ref = od("events", eventId(), "responses", id);
     const m = state.members.find((x) => x.id === id);
     try {
       if (setBtn.dataset.set === "clear") await deleteDoc(ref);
@@ -548,7 +579,7 @@ function renderMembers() {
 
 $("#memberSearch").oninput = renderMembers;
 
-$("#copyJoinBtn").onclick = () => copy(`${siteUrl()}/join`, "Sign-up link copied, share it in your WhatsApp group");
+$("#copyJoinBtn").onclick = () => copy(`${siteUrl()}/join?o=${encodeURIComponent(state.org)}`, "Sign-up link copied, share it in your WhatsApp group");
 
 let editingId = null;
 let memberDays = Array(7).fill(true);
@@ -587,8 +618,8 @@ $("#memberForm").addEventListener("submit", async (e) => {
   if (!memberDays.some(Boolean)) return toast("Pick at least one day", true);
   const data = { name, phone, active: $("#mActive").checked, pending: false, days: memberDays };
   try {
-    if (editingId) await updateDoc(doc(db, "members", editingId), data);
-    else await addDoc(collection(db, "members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });
+    if (editingId) await updateDoc(od("members", editingId), data);
+    else await addDoc(oc("members"), { ...data, token: newToken(), source: "admin", createdAt: serverTimestamp() });
     $("#memberDialog").close();
     toast(editingId ? "Member updated" : `${name} added`);
   } catch (err) {
@@ -606,7 +637,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.edit) return openMemberDialog(m);
   if (t.dataset.approve) {
     try {
-      await updateDoc(doc(db, "members", id), { active: true, pending: false });
+      await updateDoc(od("members", id), { active: true, pending: false });
       toast(`${m.name} approved`);
       await call("sendTestMessage", { memberId: id }); // welcome message
     } catch (err) {
@@ -616,7 +647,7 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.del || t.dataset.reject) {
     const ok = await confirmBox(`Remove ${m.name}?`, "They will no longer receive messages.", "Remove");
-    if (ok) await deleteDoc(doc(db, "members", id)).catch((err) => toast(err.message, true));
+    if (ok) await deleteDoc(od("members", id)).catch((err) => toast(err.message, true));
     return;
   }
   if (t.dataset.test) {
@@ -635,7 +666,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", async (e) => {
   const id = e.target.dataset?.toggle;
   if (!id) return;
-  await updateDoc(doc(db, "members", id), { active: e.target.checked }).catch((err) => toast(err.message, true));
+  await updateDoc(od("members", id), { active: e.target.checked }).catch((err) => toast(err.message, true));
 });
 
 // ───────────────────────── Messages log ─────────────────────────
@@ -735,7 +766,7 @@ async function saveSettings() {
   } catch {
     throw new Error("Unknown timezone. Use a name like America/Sao_Paulo");
   }
-  await setDoc(doc(db, "settings", "main"), { ...data, updatedAt: serverTimestamp() }, { merge: true });
+  await setDoc(od("settings", "main"), { ...data, updatedAt: serverTimestamp() }, { merge: true });
   await updateUpcomingEvents(data);
 }
 
@@ -743,7 +774,7 @@ async function saveSettings() {
 // Settings is copied to the minyanim that haven't started yet (today's and later).
 async function updateUpcomingEvents(data) {
   const now = nowIn(data.timezone);
-  const snap = await getDocs(query(collection(db, "events"), where("date", ">=", now.date)));
+  const snap = await getDocs(query(oc("events"), where("date", ">=", now.date)));
   await Promise.all(snap.docs.map((d) => {
     const ev = d.data();
     const time = eventTimeOf(d.id, data);
@@ -761,48 +792,27 @@ $("#saveSettingsBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
 
 
 
-function renderWa(st) {
-  state.wa = st;
-  const ok = st.state === "open";
-  $("#waBadge").className = `badge ${ok ? "yes" : "no"}`;
-  $("#waBadge").innerHTML = `<span class="dot"></span>${ok ? "Connected" : st.state === "not_configured" ? "Not set up" : "Error"}`;
-  $("#waText").textContent = ok
-    ? `${st.name || ""} ${st.phone || ""}${st.quality ? ` · quality ${st.quality}` : ""}${st.lastIncomingAt ? " · replies are arriving" : ""}`.trim()
-    : st.error || (st.state === "not_configured"
-      ? "Run firebase deploy and enter the access token and phone number ID when asked."
-      : "");
-  renderOverview();
-}
-async function checkWhatsApp() {
-  try {
-    renderWa(await call("whatsappStatus", {}));
-  } catch (err) {
-    renderWa({ state: "error", error: err.message });
-  }
-}
-$("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, async () => {
-  await checkWhatsApp();
-  if (state.wa && state.wa.state === "open") toast("WhatsApp is connected");
-});
 
 function renderAdmins() {
   const me = state.user?.email?.toLowerCase();
-  const all = [...new Set([...OWNER_EMAILS, ...state.admins])];
-  $("#adminList").innerHTML = all.map((email) => {
-    const owner = OWNER_EMAILS.includes(email);
-    const tags = [owner ? "Owner" : "", email === me ? "You" : ""].filter(Boolean).join(" · ");
+  const owners = state.orgDoc.owners || [];
+  const admins = (state.orgDoc.admins || []).filter((e) => !owners.includes(e));
+  const canManage = state.isSuper || owners.includes(me);
+  $("#adminAddRow").hidden = !canManage;
+  $("#adminList").innerHTML = [...owners.map((e) => [e, true]), ...admins.map((e) => [e, false])].map(([email, owner]) => {
+    const tags = [owner ? "Owner" : "Admin", email === me ? "You" : ""].filter(Boolean).join(" · ");
     return `<li class="person">
       <span class="avatar">${esc(initials(email))}</span>
-      <div class="info"><div class="nm">${esc(email)}</div>${tags ? `<div class="sub">${tags}</div>` : ""}</div>
-      ${owner || email === me ? "" : `<button class="icon-btn no" type="button" title="Remove" data-rmadmin="${esc(email)}">${ICONS.trash}</button>`}
+      <div class="info"><div class="nm">${esc(email)}</div><div class="sub">${tags}</div></div>
+      ${owner || !canManage ? "" : `<button class="icon-btn no" type="button" title="Remove" data-rmadmin="${esc(email)}">${ICONS.trash}</button>`}
     </li>`;
-  }).join("");
+  }).join("") || `<li class="list-empty">No one yet</li>`;
 }
 $("#addAdminBtn").onclick = async () => {
   const email = $("#newAdmin").value.trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast("Enter a valid email", true);
   try {
-    await setDoc(doc(db, "admins", email), { addedBy: state.user.email, addedAt: serverTimestamp() });
+    await updateDoc(orgRef(), { admins: arrayUnion(email) });
     $("#newAdmin").value = "";
     toast(`${email} can now sign in`);
   } catch (err) {
@@ -813,5 +823,5 @@ $("#adminList").onclick = async (e) => {
   const b = e.target.closest("[data-rmadmin]");
   if (!b) return;
   const ok = await confirmBox(`Remove ${b.dataset.rmadmin}?`, "They will lose access to this dashboard.", "Remove");
-  if (ok) await deleteDoc(doc(db, "admins", b.dataset.rmadmin)).catch((err) => toast(err.message, true));
+  if (ok) await updateDoc(orgRef(), { admins: arrayRemove(b.dataset.rmadmin) }).catch((err) => toast(err.message, true));
 };
