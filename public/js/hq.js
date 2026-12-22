@@ -7,7 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc, collection, onSnapshot,
-  query, where, getCountFromServer, serverTimestamp, Timestamp,
+  query, where, getCountFromServer, getDocs, serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getFunctions, httpsCallable, connectFunctionsEmulator,
@@ -32,7 +32,34 @@ const call = (name, data) => httpsCallable(fns, name, { timeout: 540000 })(data)
 
 $$("[data-icon]").forEach((el) => (el.innerHTML = ICONS[el.dataset.icon] || ""));
 
-const state = { orgs: [], stats: {}, editing: null };
+const state = { orgs: [], stats: {}, editing: null, month: null, price: 0.04 };
+
+// Messages Meta charges for: the templates that start a conversation (see functions/index.js).
+const BILLED_TYPES = ["invite", "reminder", "complete", "test"];
+const money = (n) => `R$ ${n.toFixed(2).replace(".", ",")}`;
+
+// Month picker: this month and the 11 before it ("2026-12").
+(function fillMonths() {
+  const now = new Date();
+  const opts = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const id = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    opts.push(`<option value="${id}">${d.toLocaleDateString(undefined, { month: "long", year: "numeric" })}${i === 0 ? " (so far)" : ""}</option>`);
+  }
+  $("#monthSelect").innerHTML = opts.join("");
+  state.month = $("#monthSelect").value;
+})();
+$("#monthSelect").onchange = (e) => {
+  state.month = e.target.value;
+  loadStats();
+};
+$("#priceInput").onchange = async (e) => {
+  state.price = Math.max(0, Number(e.target.value) || 0);
+  render();
+  await setDoc(doc(db, "settings", "main"), { pricePerMessage: state.price }, { merge: true })
+    .catch((err) => toast(err.message, true));
+};
 let unsub = null;
 
 function show(id) {
@@ -92,6 +119,12 @@ onAuthStateChanged(auth, (user) => {
   }, (err) => toast(err.message, true));
   checkMigration();
   checkWhatsApp();
+  getDoc(doc(db, "settings", "main")).then((g) => {
+    const p = g.exists() ? g.get("pricePerMessage") : null;
+    if (typeof p === "number") state.price = p;
+    $("#priceInput").value = state.price;
+    render();
+  }).catch(() => ($("#priceInput").value = state.price));
 });
 
 // ── organizations
@@ -106,6 +139,7 @@ function render() {
       <td class="small">${esc(owners)}${(o.admins || []).length ? `<div class="muted">+ ${(o.admins || []).length} admin${(o.admins || []).length === 1 ? "" : "s"}</div>` : ""}</td>
       <td>${st.members ?? "…"}${o.maxMembers ? ` <span class="muted">/ ${o.maxMembers}</span>` : ""}</td>
       <td>${st.messages ?? "…"}</td>
+      <td style="white-space:nowrap"><strong>${st.messages == null ? "…" : money(st.messages * state.price)}</strong></td>
       <td>${o.paused ? '<span class="badge no"><span class="dot"></span>Paused</span>' : '<span class="badge yes"><span class="dot"></span>Active</span>'}</td>
       <td><div class="row" style="justify-content:flex-end">
         <a class="btn sm" href="/?org=${encodeURIComponent(o.id)}">Open</a>
@@ -114,18 +148,28 @@ function render() {
       </div></td>
     </tr>`;
   }).join("");
+  const known = state.orgs.map((o) => state.stats[o.id]?.messages).filter((n) => n != null);
+  const total = known.reduce((a, b) => a + b, 0);
+  $("#orgFoot").innerHTML = state.orgs.length > 1 && known.length
+    ? `<tr><td colspan="3"><strong>Total</strong></td><td><strong>${total}</strong></td><td style="white-space:nowrap"><strong>${money(total * state.price)}</strong></td><td colspan="2"></td></tr>`
+    : "";
 }
 
 async function loadStats() {
-  const now = new Date();
-  const monthStart = Timestamp.fromDate(new Date(now.getFullYear(), now.getMonth(), 1));
+  const [y, mo] = state.month.split("-").map(Number);
+  const from = Timestamp.fromDate(new Date(y, mo - 1, 1));
+  const to = Timestamp.fromDate(new Date(y, mo, 1));
+  state.orgs.forEach((o) => { if (state.stats[o.id]) state.stats[o.id].messages = null; });
+  render();
   await Promise.all(state.orgs.map(async (o) => {
     try {
       const [m, l] = await Promise.all([
         getCountFromServer(collection(db, "orgs", o.id, "members")),
-        getCountFromServer(query(collection(db, "orgs", o.id, "logs"), where("at", ">=", monthStart))),
+        getDocs(query(collection(db, "orgs", o.id, "logs"), where("at", ">=", from), where("at", "<", to))),
       ]);
-      state.stats[o.id] = { members: m.data().count, messages: l.data().count };
+      // Only messages WhatsApp accepted and that didn't fail on delivery.
+      const messages = l.docs.filter((d) => d.get("ok") && BILLED_TYPES.includes(d.get("type"))).length;
+      state.stats[o.id] = { members: m.data().count, messages };
     } catch (err) {
       console.error(err);
     }
