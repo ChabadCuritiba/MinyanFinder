@@ -273,12 +273,32 @@ async function checkWhatsApp() {
     $("#hookToken").value = st.webhook.verifyToken;
   }
   const langs = Object.entries(st.templates || {});
-  $("#waTemplates").innerHTML = langs.map(([lang, t]) => `<div class="row" style="margin-top:6px"><span class="muted mono" style="width:56px">${esc(lang)}</span>
+  $("#waTemplates").innerHTML = langs.map(([lang, t]) => {
+    const missing = Object.values(t.status || {}).some((v) => v === "MISSING" || v === "ERROR");
+    return `<div class="row" style="margin-top:6px"><span class="muted mono" style="width:56px">${esc(lang)}</span>
     ${Object.entries(t.status || {}).map(([k, v]) => {
       const [cls, label] = TPL_LABEL[v] || ["no", v.replace(/^NOT_USED_/, "Not used: ").toLowerCase()];
       return `<span class="badge ${cls}" title="${esc((t.names || {})[k] || k)}">${esc(k)}: ${esc(label)}</span>`;
-    }).join("")}</div>`).join("");
+    }).join("")}
+    ${missing ? `<button type="button" class="btn sm primary" data-submit-lang="${esc(lang)}">Submit to Meta</button>` : ""}</div>`;
+  }).join("");
 }
+// Submits the missing templates of one language to Meta, once, only when clicked.
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-submit-lang]");
+  if (!b) return;
+  const lang = b.dataset.submitLang;
+  const ok = await confirmBox(`Submit the ${lang === "en" ? "English" : "Portuguese"} messages to Meta?`,
+    "The missing message templates for this language are sent to Meta for approval, once. Organizations using this language can send as soon as Meta approves them (usually minutes to a few hours).",
+    "Submit");
+  if (!ok) return;
+  await withBusy(b, async () => {
+    const r = await call("submitTemplates", { lang });
+    if (r.failed.length) toast(`${r.submitted} submitted, ${r.failed.length} refused by Meta: ${r.failed[0].error}`, true);
+    else toast(`${r.submitted} templates sent to Meta for approval`);
+    await checkWhatsApp();
+  });
+});
 $("#waCheckBtn").onclick = (e) => withBusy(e.currentTarget, checkWhatsApp);
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-copyfield]");

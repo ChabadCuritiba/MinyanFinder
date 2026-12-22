@@ -618,6 +618,40 @@ exports.deleteOrg = onCall({ timeoutSeconds: 540 }, async (req) => {
   return { ok: true };
 });
 
+// HQ only, when the super admin clicks "Submit to Meta": submit the templates that are
+// missing in Meta for one language (e.g. a new English-speaking organization). Never runs by
+// itself; templates that already exist in Meta (in any state) are left alone.
+exports.submitTemplates = onCall({ timeoutSeconds: 120, secrets }, async (req) => {
+  requireSuper(req);
+  const lang = req.data && req.data.lang;
+  if (lang !== "pt_BR" && lang !== "en") throw new HttpsError("invalid-argument", "Unknown language.");
+  const langKey = lang === "pt_BR" ? "pt" : "en";
+  const g = await getGlobal();
+  const c = wa(U.withDefaults({ language: langKey }));
+  if (!cloud.isConfigured(c)) throw new HttpsError("failed-precondition", "WhatsApp isn't set up.");
+  const waba = await cloud.findWaba(c, g.wabaId);
+  if (waba.error) throw new HttpsError("failed-precondition", waba.error);
+  const tl = await cloud.listTemplates(c, waba.id);
+  if (tl.error) throw new HttpsError("failed-precondition", tl.error);
+  const ref = db.doc("system/templates");
+  const prev = await ref.get();
+  const created = (prev.exists && prev.get("created")) || [];
+  const results = [];
+  for (const def of META_TEMPLATES) {
+    if (tl.templates.some((t) => t.name === def.name && t.language === lang)) continue;
+    const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+    if (!created.includes(`${def.name}:${lang}`)) created.push(`${def.name}:${lang}`);
+    results.push({ name: def.name, ok: r.ok, error: r.error || null });
+    logger.info(`templates: HQ submitted ${def.name} (${lang}): ${r.ok ? "ok" : r.error}`);
+  }
+  await ref.set({ created }, { merge: true });
+  // Refresh the status shown in HQ right away (instead of waiting for the 10-minute check).
+  const orgs = await db.collection("orgs").get();
+  const list = (await Promise.all(orgs.docs.map((d) => getSettings(d.id)))).filter(Boolean);
+  await syncTemplates(list).catch((err) => logger.warn(`templates: ${err.message}`));
+  return { submitted: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok) };
+});
+
 // HQ only: copy the data from before organizations into Beit Chabad Curitiba now
 // (the 10-minute check also does it by itself).
 exports.migrateLegacyNow = onCall({ timeoutSeconds: 540 }, async (req) => {
