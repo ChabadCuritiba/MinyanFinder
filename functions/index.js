@@ -298,6 +298,9 @@ async function sendComplete(date, s) {
  * Runs every 10 minutes (from tick): reads which templates are approved in Meta, for every
  * message language the organizations use, and submits a missing one once (system/templates).
  */
+/** A template's name in Meta for a language (a few use their own name in one language). */
+const defName = (def, langKey) => (def.langNames && def.langNames[langKey]) || def.name;
+
 async function syncTemplates(list) {
   if (!list.length) return;
   const c = wa(list[0]);
@@ -321,23 +324,17 @@ async function syncTemplates(list) {
     const status = {};
     const names = {};
     for (const def of META_TEMPLATES) {
-      // Only reads what's in Meta. Templates are created at most once per name, ever (no copies
-      // under new names): too many submissions / deletions can get the account restricted by Meta.
-      const have = tl.templates.find((t) => t.name === def.name && t.language === lang);
+      // Only reads what's in Meta: templates are submitted only when the super admin clicks
+      // "Submit to Meta" in HQ (submitTemplates), never automatically.
+      const name = defName(def, langKey);
+      const have = tl.templates.find((t) => t.name === name && t.language === lang);
       if (have) {
         const ok = (!have.category || have.category === "UTILITY") && !/DELET/.test(have.status || "");
         status[def.key] = ok ? have.status : `NOT_USED_${have.category !== "UTILITY" ? have.category : have.status}`;
-      } else if (!created.includes(`${def.name}:${lang}`)) {
-        created.push(`${def.name}:${lang}`);
-        await ref.set({ created }, { merge: true }); // remember before calling Meta, so it's never retried
-        const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-        if (r.ok) logger.info(`templates: submitted ${def.name} (${lang}) to Meta`);
-        else logger.warn(`templates: couldn't create ${def.name}: ${r.error}`);
-        status[def.key] = r.ok ? r.status : "ERROR";
       } else {
         status[def.key] = "MISSING";
       }
-      names[def.key] = def.name;
+      names[def.key] = name;
     }
     byLang[lang] = { status, names };
     logger.info(`templates ${lang}: ${Object.keys(status).map((k) => `${names[k]}=${status[k]}`).join(", ")}`);
@@ -638,11 +635,12 @@ exports.submitTemplates = onCall({ timeoutSeconds: 120, secrets }, async (req) =
   const created = (prev.exists && prev.get("created")) || [];
   const results = [];
   for (const def of META_TEMPLATES) {
-    if (tl.templates.some((t) => t.name === def.name && t.language === lang)) continue;
-    const r = await cloud.createTemplate(c, waba.id, def, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
-    if (!created.includes(`${def.name}:${lang}`)) created.push(`${def.name}:${lang}`);
-    results.push({ name: def.name, ok: r.ok, error: r.error || null });
-    logger.info(`templates: HQ submitted ${def.name} (${lang}): ${r.ok ? "ok" : r.error}`);
+    const name = defName(def, langKey);
+    if (tl.templates.some((t) => t.name === name && t.language === lang)) continue;
+    const r = await cloud.createTemplate(c, waba.id, { ...def, name }, langKey, def.buttons ? META_BUTTONS[def.buttons][langKey] : null);
+    if (!created.includes(`${name}:${lang}`)) created.push(`${name}:${lang}`);
+    results.push({ name, ok: r.ok, error: r.error || null });
+    logger.info(`templates: HQ submitted ${name} (${lang}): ${r.ok ? "ok" : r.error}`);
   }
   await ref.set({ created }, { merge: true });
   // Refresh the status shown in HQ right away (instead of waiting for the 10-minute check).

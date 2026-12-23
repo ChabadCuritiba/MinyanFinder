@@ -86,10 +86,12 @@ const META_TEMPLATES = [
   {
     key: "shabbat",
     name: "minyan_shabat_convite",
+    // English: minyan_shabat_convite was classed Marketing by Meta, so English uses its own name.
+    langNames: { en: "minyan_shabbat_rsvp" },
     buttons: "shabbat",
     body: {
       pt: "Confirmação de presença no minyan de Shabat.\n\n{{1}}, você vem?\n🌙 Sexta à noite, às *{{2}}*\n☀️ Sábado de manhã, às *{{3}}*\n📍 *{{4}}*\n\nResponda tocando em um botão abaixo.",
-      en: "RSVP for the Shabbat minyan.\n\n{{1}}, are you coming?\n🌙 Friday night at *{{2}}*\n☀️ Shabbat morning at *{{3}}*\n📍 *{{4}}*\n\nReply by tapping a button below.",
+      en: "Hello {{1}}, please confirm your attendance for this week's Shabbat services:\nFriday night at {{2}}\nShabbat morning at {{3}}\nLocation: {{4}}\n\nPlease reply using the buttons below.",
     },
     example: { pt: ["Moshe", "19:30", "10:00", "Beit Chabad"], en: ["Moshe", "19:30", "10:00", "Beit Chabad"] },
   },
